@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    uses: ./.github/workflows/go.yml
+
+  shell:
+    name: Shell
+    uses: ./.github/workflows/shell.yml
+
+  helm:
+    name: Helm
+    uses: ./.github/workflows/helm.yml
+
+  docker:
+    name: Docker
+    uses: ./.github/workflows/docker.yml

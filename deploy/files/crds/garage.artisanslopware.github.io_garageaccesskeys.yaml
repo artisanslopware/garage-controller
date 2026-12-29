@@ -1,0 +1,324 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: garageaccesskeys.garage.artisanslopware.github.io
+spec:
+  group: garage.artisanslopware.github.io
+  names:
+    categories:
+    - garage
+    kind: GarageAccessKey
+    listKind: GarageAccessKeyList
+    plural: garageaccesskeys
+    shortNames:
+    - gaccesskey
+    singular: garageaccesskey
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.secretName
+      name: SecretName
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .status.accessKeyID
+      name: AccessKeyID
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: GarageAccessKey manages a Garage key and its credential Secret.
+          Deleting the resource removes both.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GarageAccessKeySpec defines the desired state of a Garage
+              access key.
+            properties:
+              expiresAt:
+                description: ExpiresAt sets the RFC3339 expiration timestamp for the
+                  access key in Garage.
+                format: date-time
+                type: string
+              name:
+                description: Name sets the display name of the access key in Garage.
+                  Defaults to "<namespace>/<name>" when omitted.
+                minLength: 1
+                type: string
+              neverExpires:
+                description: NeverExpires clears any expiration on the access key
+                  in Garage.
+                type: boolean
+              permissions:
+                description: Permissions configures cluster-wide key permissions in
+                  Garage.
+                properties:
+                  createBucket:
+                    description: CreateBucket allows this access key to create buckets
+                      via the S3 API.
+                    type: boolean
+                type: object
+              secretName:
+                description: SecretName names the immutable S3 credential Secret in
+                  this namespace.
+                maxLength: 253
+                minLength: 1
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                type: string
+              secretTemplate:
+                description: SecretTemplate customizes metadata and data keys on the
+                  generated immutable Secret.
+                properties:
+                  annotations:
+                    additionalProperties:
+                      type: string
+                    description: Annotations adds custom annotations to the generated
+                      Secret. The garage.artisanslopware.github.io/access-key-uid
+                      annotation is reserved.
+                    type: object
+                  credentialsFile:
+                    description: CredentialsFile writes an AWS shared credentials
+                      file entry to the Secret when set (use {} for defaults).
+                    properties:
+                      key:
+                        description: Key sets the Secret data key for the AWS shared
+                          credentials file. Defaults to "credentials".
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[-._a-zA-Z0-9]+$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: key name must not be '.' or '..'
+                          rule: self != '.' && self != '..'
+                      profile:
+                        description: Profile sets the INI profile name inside the
+                          shared credentials file. Defaults to "default".
+                        maxLength: 64
+                        minLength: 1
+                        pattern: ^[A-Za-z0-9][A-Za-z0-9_.-]*$
+                        type: string
+                    type: object
+                  includeEndpoint:
+                    description: IncludeEndpoint controls whether the controller-configured
+                      S3 endpoint is written to the Secret. Defaults to true when
+                      configured on the controller.
+                    type: boolean
+                  includeRegion:
+                    description: IncludeRegion controls whether the controller-configured
+                      S3 region is written to the Secret. Defaults to true when configured
+                      on the controller.
+                    type: boolean
+                  keys:
+                    description: Keys overrides Secret data key names for generated
+                      credentials, endpoint, and region.
+                    properties:
+                      accessKeyID:
+                        description: AccessKeyID sets the Secret data key for the
+                          S3 access key ID. Defaults to "AWS_ACCESS_KEY_ID".
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[-._a-zA-Z0-9]+$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: key name must not be '.' or '..'
+                          rule: self != '.' && self != '..'
+                      endpoint:
+                        description: Endpoint sets the Secret data key for the S3
+                          endpoint URL. Defaults to "S3_ENDPOINT".
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[-._a-zA-Z0-9]+$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: key name must not be '.' or '..'
+                          rule: self != '.' && self != '..'
+                      region:
+                        description: Region sets the Secret data key for the S3 region.
+                          Defaults to "AWS_REGION".
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[-._a-zA-Z0-9]+$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: key name must not be '.' or '..'
+                          rule: self != '.' && self != '..'
+                      secretAccessKey:
+                        description: SecretAccessKey sets the Secret data key for
+                          the S3 secret access key. Defaults to "AWS_SECRET_ACCESS_KEY".
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[-._a-zA-Z0-9]+$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: key name must not be '.' or '..'
+                          rule: self != '.' && self != '..'
+                    type: object
+                    x-kubernetes-validations:
+                    - message: accessKeyID and secretAccessKey must use distinct Secret
+                        data keys
+                      rule: '(has(self.accessKeyID) ? self.accessKeyID : ''AWS_ACCESS_KEY_ID'')
+                        != (has(self.secretAccessKey) ? self.secretAccessKey : ''AWS_SECRET_ACCESS_KEY'')'
+                  labels:
+                    additionalProperties:
+                      type: string
+                    description: Labels adds custom labels to the generated Secret.
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: annotations must not set the controller-managed garage.artisanslopware.github.io/access-key-uid
+                    annotation
+                  rule: '!(has(self.annotations) && ''garage.artisanslopware.github.io/access-key-uid''
+                    in self.annotations)'
+                - message: keys.endpoint cannot be set when includeEndpoint is false
+                  rule: '!(has(self.includeEndpoint) && !self.includeEndpoint && has(self.keys)
+                    && has(self.keys.endpoint))'
+                - message: keys.region cannot be set when includeRegion is false
+                  rule: '!(has(self.includeRegion) && !self.includeRegion && has(self.keys)
+                    && has(self.keys.region))'
+            required:
+            - secretName
+            type: object
+            x-kubernetes-validations:
+            - message: secretName is immutable
+              rule: self.secretName == oldSelf.secretName
+            - message: secretTemplate is immutable
+              rule: has(self.secretTemplate) == has(oldSelf.secretTemplate) && (!has(self.secretTemplate)
+                || self.secretTemplate == oldSelf.secretTemplate)
+            - message: expiresAt and neverExpires cannot both be set
+              rule: '!(has(self.expiresAt) && has(self.neverExpires) && self.neverExpires)'
+          status:
+            description: GarageAccessKeyStatus defines the observed state of a Garage
+              access key.
+            properties:
+              accessKeyID:
+                description: AccessKeyID is Garage's stable identifier for the access
+                  key.
+                type: string
+              conditions:
+                description: Conditions represent the latest available observations
+                  of the access key.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the latest generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              pendingImport:
+                description: PendingImport tracks an in-flight key import claim until
+                  the key is bound or confirmed absent.
+                properties:
+                  accessKeyID:
+                    description: AccessKeyID is the generated Garage access key ID
+                      being imported.
+                    minLength: 1
+                    type: string
+                  observedAt:
+                    description: ObservedAt records when an unconfirmed import absence
+                      was first observed for the grace period.
+                    format: date-time
+                    type: string
+                  secretDigest:
+                    description: SecretDigest is the lowercase hexadecimal SHA-256
+                      digest of the generated secret access key.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  secretUID:
+                    description: SecretUID identifies the owned credential Secret
+                      whose key import is pending confirmation.
+                    type: string
+                required:
+                - accessKeyID
+                - secretDigest
+                - secretUID
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

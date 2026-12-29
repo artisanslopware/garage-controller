@@ -1,0 +1,11 @@
+apiVersion: garage.artisanslopware.github.io/v1alpha1
+kind: GarageBucketPermission
+metadata:
+  name: backup-service-example
+spec:
+  bucketRef: example-bucket
+  accessKeyRef: backup-service
+  permissions:
+    read: true
+    write: true
+    owner: false

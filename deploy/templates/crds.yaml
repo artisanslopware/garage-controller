@@ -1,0 +1,18 @@
+{{- if .Values.crds.install }}
+{{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
+{{- /* Preserve numeric schema bounds exactly by decoding only the manifest header. */}}
+{{- $parts := splitList "\nspec:\n" ($.Files.Get $path | replace "\r\n" "\n") }}
+{{- if ne (len $parts) 2 }}{{ fail (printf "expected one CRD spec in %s" $path) }}{{ end }}
+{{- $header := first $parts | fromYaml }}
+{{- if $header.Error }}{{ fail (printf "%s: %s" $path $header.Error) }}{{ end }}
+{{- $_ := set $header.metadata "labels" (mergeOverwrite (default dict $header.metadata.labels) (include "garage-controller.labels" $ | fromYaml)) }}
+{{- if $.Values.crds.keep }}
+{{- $annotations := default dict $header.metadata.annotations }}
+{{- $_ := set $header.metadata "annotations" (set $annotations "helm.sh/resource-policy" "keep") }}
+{{- end }}
+---
+{{ $header | toYaml }}
+spec:
+{{ last $parts }}
+{{- end }}
+{{- end }}

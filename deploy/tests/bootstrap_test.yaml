@@ -1,0 +1,790 @@
+suite: bootstrap job
+templates:
+  - bootstrap-job.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: renders the default bootstrap hook
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garage-operator-bootstrap
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: spec.backoffLimit
+          value: 1
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: garage-operator-bootstrap
+      - equal:
+          path: spec.template.metadata.labels["app.kubernetes.io/name"]
+          value: garage-operator-bootstrap
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/artisanslopware/garage-controller:0.0.0
+      - equal:
+          path: spec.template.spec.containers[0].command
+          value: [/usr/local/bin/garage-controller]
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [bootstrap]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_GARAGE_CONTAINER
+            value: garage
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_ADMIN_ENDPOINT
+            value: http://garage-admin.garage.svc.cluster.local:3903
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: passes the exact first-layout declaration to the Go bootstrap command
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: "9007199254740993"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_LAYOUT_ZONE
+            value: zone-a
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_LAYOUT_CAPACITY
+            value: "9007199254740993"
+
+  - it: prefers garage.adminPodEndpoint for bootstrap bearer verification
+    set:
+      garage.adminPodEndpoint: http://garage-0.garage-headless.garage.svc.cluster.local:3903
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_ADMIN_ENDPOINT
+            value: http://garage-0.garage-headless.garage.svc.cluster.local:3903
+
+  - it: preserves a one-gibibyte layout capacity
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: "1073741824"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_LAYOUT_CAPACITY
+            value: "1073741824"
+
+  - it: preserves an unquoted safe integer layout capacity
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: 1073741824
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_LAYOUT_CAPACITY
+            value: "1073741824"
+
+  - it: preserves the maximum signed byte layout capacity
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: "9223372036854775807"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_LAYOUT_CAPACITY
+            value: "9223372036854775807"
+
+  - it: does not render the hook when token creation is disabled
+    set:
+      bootstrap.createAdminToken: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects a layout block when token bootstrapping is disabled
+    set:
+      bootstrap.createAdminToken: false
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: "100Gi"
+    asserts:
+      - failedTemplate:
+          errorPattern: "'/bootstrap': 'not' failed"
+
+  - it: accepts a custom Garage namespace and Pod selector
+    documentIndex: 0
+    set:
+      garage.namespace: storage
+      garage.podSelector:
+        app: garage
+        component: server
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_GARAGE_NAMESPACE
+            value: storage
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_GARAGE_SELECTOR
+            value: app=garage,app.kubernetes.io/name=garage,component=server
+
+  - it: removes and replaces the default Pod selector labels
+    documentIndex: 0
+    set:
+      garage:
+        podSelector:
+          app.kubernetes.io/name: null
+          app: custom
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_GARAGE_SELECTOR
+            value: app=custom
+
+  - it: retains default Pod selector labels for an empty override
+    documentIndex: 0
+    set:
+      garage:
+        podSelector: {}
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_GARAGE_SELECTOR
+            value: app.kubernetes.io/name=garage
+
+  - it: rejects a Pod selector with no labels
+    set:
+      garage:
+        podSelector:
+          app.kubernetes.io/name: null
+    asserts:
+      - failedTemplate:
+          errorPattern: garage\.podSelector is required
+
+  - it: prefixes bootstrap Job and supports service-mesh and OpenShift overrides
+    set:
+      fullnameOverride: custom-garage
+      bootstrap:
+        podAnnotations:
+          sidecar.istio.io/inject: "false"
+        podLabels:
+          team: storage
+        podSecurityContext:
+          runAsNonRoot: true
+        securityContext:
+          runAsUser: null
+          runAsGroup: null
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: custom-garage-bootstrap
+      - equal:
+          path: spec.template.metadata.annotations["sidecar.istio.io/inject"]
+          value: "false"
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: custom-garage-bootstrap
+            app.kubernetes.io/instance: garage-controller
+            team: storage
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.runAsGroup
+
+---
+suite: bootstrap RBAC
+templates:
+  - bootstrap-rbac.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: creates the bootstrap ServiceAccount first
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: kind
+          value: ServiceAccount
+      - equal:
+          path: metadata.name
+          value: garage-operator-bootstrap
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-10"
+
+  - it: grants Garage Pod discovery and exec access
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: garage
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-9"
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [pods]
+              verbs: [get, list]
+            - apiGroups: [""]
+              resources: [pods/exec]
+              verbs: [get, create]
+
+  - it: binds the Garage Role to the bootstrap ServiceAccount
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-garage
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-7"
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-operator-bootstrap
+              namespace: garage-operator
+
+  - it: grants access only to the generated Secret
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups:
+                - ""
+              resources:
+                - secrets
+              resourceNames:
+                - garage-admin
+              verbs:
+                - get
+                - patch
+            - apiGroups:
+                - ""
+              resources:
+                - secrets
+              verbs:
+                - create
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-8"
+
+  - it: binds the Secret Role to the bootstrap ServiceAccount
+    documentIndex: 4
+    asserts:
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-secret
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-7"
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-operator-bootstrap
+              namespace: garage-operator
+
+  - it: renders the Garage Role in a custom namespace
+    documentIndex: 1
+    set:
+      garage.namespace: storage
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: storage
+
+  - it: binds the Garage Role in a custom namespace
+    documentIndex: 2
+    set:
+      garage.namespace: storage
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: storage
+      - equal:
+          path: subjects[0].namespace
+          value: garage-operator
+
+  - it: does not render hook RBAC when token creation is disabled
+    set:
+      bootstrap.createAdminToken: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: grants cleanup access only to the generated Secret and install-hook RBAC
+    documentIndex: 5
+    set:
+      garage.tokenSecret.name: custom-secret
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded,hook-failed
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-9"
+      - equal:
+          path: rules
+          value:
+            - apiGroups:
+                - ""
+              resources:
+                - secrets
+              resourceNames:
+                - custom-secret
+              verbs:
+                - get
+                - patch
+                - delete
+            - apiGroups:
+                - rbac.authorization.k8s.io
+              resources:
+                - rolebindings
+                - roles
+              resourceNames:
+                - garage-operator-bootstrap-secret
+              verbs:
+                - get
+                - delete
+            - apiGroups:
+                - ""
+              resources:
+                - serviceaccounts
+              resourceNames:
+                - garage-operator-bootstrap
+              verbs:
+                - get
+                - delete
+
+  - it: binds cleanup access to the cleanup ServiceAccount
+    documentIndex: 6
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded,hook-failed
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-8"
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-cleanup-secret
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-operator-bootstrap-cleanup
+              namespace: garage-operator
+
+  - it: renders fourteen hook RBAC resources with hook-failed cleanup
+    asserts:
+      - hasDocuments:
+          count: 14
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded,hook-failed
+
+  - it: creates a dedicated pre-delete ServiceAccount
+    documentIndex: 7
+    asserts:
+      - equal:
+          path: kind
+          value: ServiceAccount
+      - equal:
+          path: metadata.name
+          value: garage-operator-bootstrap-cleanup
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+
+  - it: grants the bootstrap ServiceAccount cluster-scoped layout recovery access
+    documentIndex: 8
+    asserts:
+      - equal:
+          path: kind
+          value: ClusterRole
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-9"
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [apiextensions.k8s.io]
+              resources: [customresourcedefinitions]
+              resourceNames: [garagelayouts.garage.artisanslopware.github.io]
+              verbs: [get]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garagelayouts]
+              verbs: [get, create, update]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garagelayouts/status]
+              verbs: [get, patch, update]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garagelayouts/finalizers]
+              verbs: [update]
+
+  - it: binds cluster-scoped layout recovery access to the bootstrap ServiceAccount
+    documentIndex: 9
+    asserts:
+      - equal:
+          path: kind
+          value: ClusterRoleBinding
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "-7"
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-layout
+
+  - it: allows cleanup to locate and execute in Garage Pods and remove residual install RBAC
+    documentIndex: 10
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - equal:
+          path: metadata.namespace
+          value: garage
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [pods]
+              verbs: [list]
+            - apiGroups: [""]
+              resources: [pods/exec]
+              verbs: [get, create]
+            - apiGroups: [rbac.authorization.k8s.io]
+              resources: [rolebindings, roles]
+              resourceNames: [garage-operator-bootstrap-garage]
+              verbs: [get, delete]
+
+  - it: binds Garage access to the cleanup ServiceAccount
+    documentIndex: 11
+    asserts:
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-cleanup-garage
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-operator-bootstrap-cleanup
+              namespace: garage-operator
+
+  - it: grants cleanup resourceNames-pinned access to residual bootstrap layout ClusterRole and ClusterRoleBinding
+    documentIndex: 12
+    asserts:
+      - equal:
+          path: kind
+          value: ClusterRole
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [rbac.authorization.k8s.io]
+              resources: [clusterrolebindings, clusterroles]
+              resourceNames: [garage-operator-bootstrap-layout]
+              verbs: [get, delete]
+
+  - it: binds bootstrap layout cleanup ClusterRole to the cleanup ServiceAccount
+    documentIndex: 13
+    asserts:
+      - equal:
+          path: kind
+          value: ClusterRoleBinding
+      - equal:
+          path: roleRef.name
+          value: garage-operator-bootstrap-cleanup-layout
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-operator-bootstrap-cleanup
+              namespace: garage-operator
+
+  - it: uses fullnameOverride as the prefix for bootstrap and cleanup RBAC
+    set:
+      fullnameOverride: custom-garage
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap-garage
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap-layout
+        documentIndex: 8
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap-cleanup-garage
+        documentIndex: 10
+      - equal:
+          path: subjects[0].name
+          value: custom-garage-bootstrap-cleanup
+        documentIndex: 11
+
+  - it: rejects fullnameOverride that causes bootstrap layout ClusterRole collision
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bootstrap-layout
+    asserts:
+      - failedTemplate:
+          errorMessage: 'bootstrap ClusterRole name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bootstrap-layout" collides with a controller ClusterRole name; choose a shorter or distinct fullnameOverride'
+
+  - it: rejects fullnameOverride that causes bootstrap ServiceAccount collision
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bootstrap
+    asserts:
+      - failedTemplate:
+          errorMessage: 'bootstrap ServiceAccount name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bootstrap" collides with the controller ServiceAccount name; choose a shorter or distinct fullnameOverride'
+
+  - it: rejects controller serviceAccount name colliding with bootstrap ServiceAccount
+    set:
+      controller.serviceAccount.name: garage-operator-bootstrap
+    asserts:
+      - failedTemplate:
+          errorMessage: 'bootstrap ServiceAccount name "garage-operator-bootstrap" collides with the controller ServiceAccount name; choose a shorter or distinct fullnameOverride'
+
+  - it: allows controller serviceAccount name matching a different-kind bootstrap ClusterRole
+    set:
+      controller.serviceAccount.name: garage-operator-bootstrap-layout
+    asserts:
+      - hasDocuments:
+          count: 14
+
+  - it: renders bootstrap RBAC when Garage runs in the release namespace
+    set:
+      garage.namespace: garage-operator
+    asserts:
+      - hasDocuments:
+          count: 14
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+        documentIndex: 10
+
+  - it: quotes YAML-sensitive release name and Garage namespace across bootstrap RBAC
+    release:
+      name: "null"
+      namespace: "true"
+    set:
+      garage.namespace: "null"
+    asserts:
+      - hasDocuments:
+          count: 14
+      - equal:
+          path: metadata.labels["app.kubernetes.io/instance"]
+          value: "null"
+      - equal:
+          path: metadata.namespace
+          value: "true"
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 2
+      - equal:
+          path: subjects[0].namespace
+          value: "true"
+        documentIndex: 2
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 10
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 11
+      - equal:
+          path: subjects[0].namespace
+          value: "true"
+        documentIndex: 11
+
+---
+suite: bootstrap cleanup job
+templates:
+  - bootstrap-cleanup-job.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: renders the pre-delete cleanup hook
+    set:
+      garage.tokenSecret.name: custom-secret
+      controller.image.repository: local/controller
+      controller.image.tag: test
+      controller.image.pullPolicy: Never
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garage-operator-bootstrap-cleanup
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: pre-delete
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: garage-operator-bootstrap-cleanup
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value: [cleanup]
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_SECRET_NAME
+            value: custom-secret
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_BOOTSTRAP_ADMIN_ENDPOINT
+            value: http://garage-admin.garage.svc.cluster.local:3903
+      - equal:
+          path: metadata.annotations["helm.sh/hook-weight"]
+          value: "0"
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 180
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: local/controller:test
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Never
+
+  - it: does not render cleanup when token creation is disabled
+    set:
+      bootstrap.createAdminToken: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: prefixes cleanup Job and applies bootstrap pod overrides
+    set:
+      fullnameOverride: custom-garage
+      bootstrap:
+        podAnnotations:
+          linkerd.io/inject: disabled
+        securityContext:
+          runAsUser: null
+          runAsGroup: null
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-garage-bootstrap-cleanup
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: custom-garage-bootstrap-cleanup
+      - equal:
+          path: spec.template.metadata.annotations["linkerd.io/inject"]
+          value: disabled
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.runAsUser
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.runAsGroup

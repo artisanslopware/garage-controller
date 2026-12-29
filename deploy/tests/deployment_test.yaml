@@ -1,0 +1,468 @@
+suite: controller deployment
+templates:
+  - deployment.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: renders controller-scoped settings
+    set:
+      controller:
+        image:
+          repository: local/controller
+          pullPolicy: Never
+          tag: test
+        logLevel: debug
+        serviceAccount:
+          name: custom-controller
+        service:
+          port: 80
+        resources:
+          requests:
+            cpu: 10m
+          limits:
+            memory: 64Mi
+        livenessProbe:
+          httpGet:
+            path: /live
+            port: http
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: http
+        podSecurityContext:
+          runAsNonRoot: true
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 10001
+          runAsGroup: 65532
+          seccompProfile:
+            type: RuntimeDefault
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: custom-controller
+      - equal:
+          path: spec.template.spec.securityContext
+          value:
+            runAsNonRoot: true
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: local/controller:test
+      - equal:
+          path: spec.template.spec.containers[0].imagePullPolicy
+          value: Never
+      - equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8080
+      - equal:
+          path: spec.template.spec.containers[0].env[0].value
+          value: ":8080"
+      - equal:
+          path: spec.template.spec.containers[0].env[2]
+          value:
+            name: GARAGE_CONTROLLER_LOG_LEVEL
+            value: debug
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe
+          value:
+            httpGet:
+              path: /live
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe
+          value:
+            httpGet:
+              path: /ready
+              port: http
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: checks controller readiness
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /readyz
+
+  - it: uses the configured token Secret when bootstrapping is enabled
+    set:
+      garage.tokenSecret.name: generated-admin
+      garage.tokenSecret.key: BOOTSTRAP_TOKEN
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --admin-secret-name=generated-admin
+            - --admin-secret-key=BOOTSTRAP_TOKEN
+            - --admin-secret-namespace=garage-operator
+            - --bootstrap-release=garage-controller
+
+  - it: prefers the stable pod-specific admin endpoint when configured
+    set:
+      garage.adminPodEndpoint: http://garage-0.garage-headless.garage.svc:3903
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[1].value
+          value: http://garage-0.garage-headless.garage.svc:3903
+
+  - it: sets optional S3 endpoint and region defaults when configured
+    set:
+      garage.s3Endpoint: http://garage-s3.garage.svc.cluster.local:3900
+      garage.s3Region: garage
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT
+            value: http://garage-s3.garage.svc.cluster.local:3900
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_S3_REGION
+            value: garage
+
+  - it: omits S3 endpoint and region env vars by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_S3_REGION
+          any: true
+
+  - it: omits reconcile interval env var by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_RECONCILE_INTERVAL
+          any: true
+
+  - it: sets optional reconcile interval when configured
+    set:
+      controller.reconcileInterval: 15m
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_RECONCILE_INTERVAL
+            value: 15m
+
+  - it: accepts IPv6 Garage S3 endpoints with valid ports
+    set:
+      garage.s3Endpoint: http://[::1]:65535
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT
+            value: http://[::1]:65535
+
+  - it: watches the configured external token Secret when bootstrapping is disabled
+    set:
+      bootstrap.createAdminToken: false
+      garage.tokenSecret.name: external-secret
+      garage.tokenSecret.key: EXTERNAL_TOKEN
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args
+          value:
+            - --admin-secret-name=external-secret
+            - --admin-secret-key=EXTERNAL_TOKEN
+            - --admin-secret-namespace=garage-operator
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_GARAGE_ADMIN_TOKEN
+          any: true
+
+  - it: rejects a missing token Secret name
+    set:
+      garage.tokenSecret.name: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: garage\.tokenSecret\.name is required
+
+  - it: rejects a missing token Secret key
+    set:
+      garage.tokenSecret.key: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: garage\.tokenSecret\.key is required
+
+  - it: rejects a null Garage values map
+    set:
+      garage: null
+    asserts:
+      - failedTemplate:
+          errorPattern: garage
+
+  - it: rejects a null controller values map
+    set:
+      controller: null
+    asserts:
+      - failedTemplate:
+          errorPattern: controller
+
+  - it: rejects a null bootstrap values map
+    set:
+      bootstrap: null
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap
+
+  - it: adds pod metadata without changing the Deployment selector
+    set:
+      controller:
+        podAnnotations:
+          example.org/scrape: "true"
+        podLabels:
+          team: storage
+    asserts:
+      - equal:
+          path: spec.template.metadata.annotations
+          value:
+            example.org/scrape: "true"
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: garage-controller
+            app.kubernetes.io/instance: garage-controller
+      - equal:
+          path: spec.template.metadata.labels
+          value:
+            app.kubernetes.io/name: garage-controller
+            app.kubernetes.io/instance: garage-controller
+            team: storage
+
+  - it: appends literal and sourced environment variables
+    set:
+      controller.extraEnv:
+        - name: GOMAXPROCS
+          value: "2"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[2].name
+          value: GARAGE_CONTROLLER_LOG_LEVEL
+      - equal:
+          path: spec.template.spec.containers[0].env[3]
+          value:
+            name: GARAGE_CONTROLLER_METRICS_ADDRESS
+            value: ":8081"
+      - equal:
+          path: spec.template.spec.containers[0].env[4]
+          value:
+            name: GOMAXPROCS
+            value: "2"
+      - equal:
+          path: spec.template.spec.containers[0].env[5]
+          value:
+            name: POD_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.name
+
+  - it: derives metrics listener address from metrics.port
+    set:
+      metrics.port: 9100
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: metrics
+            containerPort: 9100
+            protocol: TCP
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_METRICS_ADDRESS
+            value: ":9100"
+
+  - it: rejects metrics.port colliding with controller HTTP port
+    set:
+      metrics.port: 8080
+    asserts:
+      - failedTemplate:
+          errorPattern: must differ from the controller HTTP port
+
+  - it: disables the metrics port and server when metrics are disabled
+    set:
+      metrics.enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers[0].ports
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GARAGE_CONTROLLER_METRICS_ADDRESS
+            value: "0"
+
+  - it: mounts extraVolumes and extraVolumeMounts on the controller Pod
+    set:
+      controller:
+        extraVolumes:
+          - name: custom-ca
+            configMap:
+              name: garage-ca
+        extraVolumeMounts:
+          - name: custom-ca
+            mountPath: /etc/ssl/certs/garage-ca.crt
+            subPath: ca.crt
+            readOnly: true
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: custom-ca
+              configMap:
+                name: garage-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: custom-ca
+              mountPath: /etc/ssl/certs/garage-ca.crt
+              subPath: ca.crt
+              readOnly: true
+
+---
+suite: controller and bootstrap workloads
+templates:
+  - deployment.yaml
+  - bootstrap-job.yaml
+  - bootstrap-cleanup-job.yaml
+tests:
+  - it: uses the digest over the tag and supplies pull secrets on every workload
+    set:
+      controller:
+        image:
+          repository: registry.example.org/controller
+          tag: test
+          digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        imagePullSecrets:
+          - name: registry
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: registry.example.org/controller@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: registry
+
+  - it: shares node selection and tolerations but keeps affinity on the Deployment
+    set:
+      controller:
+        nodeSelector:
+          pool: storage
+        tolerations:
+          - key: dedicated
+            operator: Exists
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: garage
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector.pool
+          value: storage
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - key: dedicated
+              operator: Exists
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
+          value: kubernetes.io/hostname
+        template: deployment.yaml
+      - notExists:
+          path: spec.template.spec.affinity
+        template: bootstrap-job.yaml
+      - notExists:
+          path: spec.template.spec.affinity
+        template: bootstrap-cleanup-job.yaml
+
+  - it: sets default resource requests without limits on every workload
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+      - notExists:
+          path: spec.template.spec.containers[0].resources.limits
+
+  - it: passes through extraEnv, extraVolumes, and extraVolumeMounts on bootstrap and cleanup Jobs
+    templates:
+      - bootstrap-job.yaml
+      - bootstrap-cleanup-job.yaml
+    set:
+      bootstrap:
+        extraEnv:
+          - name: SSL_CERT_DIR
+            value: /etc/ssl/certs:/etc/garage-ca
+        extraVolumes:
+          - name: custom-ca
+            configMap:
+              name: garage-ca
+        extraVolumeMounts:
+          - name: custom-ca
+            mountPath: /etc/garage-ca
+            readOnly: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SSL_CERT_DIR
+            value: /etc/ssl/certs:/etc/garage-ca
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: custom-ca
+              configMap:
+                name: garage-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: custom-ca
+              mountPath: /etc/garage-ca
+              readOnly: true

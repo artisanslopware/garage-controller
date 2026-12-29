@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "garage-controller.fullname" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+spec:
+  strategy:
+    type: Recreate
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "garage-controller.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.controller.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "garage-controller.selectorLabels" . | nindent 8 }}
+        {{- with .Values.controller.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "garage-controller.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.controller.podSecurityContext | nindent 8 }}
+      {{- with include "garage-controller.scheduling" . }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
+      {{- with .Values.controller.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: controller
+          image: {{ include "garage-controller.image" . | quote }}
+          imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- if .Values.metrics.enabled }}
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+            {{- end }}
+          args:
+            - {{ printf "--admin-secret-name=%s" (include "garage-controller.adminTokenSecretName" .) | quote }}
+            - {{ printf "--admin-secret-key=%s" (include "garage-controller.adminTokenSecretKey" .) | quote }}
+            - {{ printf "--admin-secret-namespace=%s" .Release.Namespace | quote }}
+            {{- if .Values.bootstrap.createAdminToken }}
+            - {{ printf "--bootstrap-release=%s" .Release.Name | quote }}
+            {{- end }}
+          env:
+            - name: GARAGE_CONTROLLER_LISTEN_ADDRESS
+              value: ":8080"
+            - name: GARAGE_CONTROLLER_GARAGE_ADMIN_ENDPOINT
+              value: {{ default .Values.garage.adminEndpoint .Values.garage.adminPodEndpoint | quote }}
+            - name: GARAGE_CONTROLLER_LOG_LEVEL
+              value: {{ .Values.controller.logLevel | quote }}
+            - name: GARAGE_CONTROLLER_METRICS_ADDRESS
+              value: {{ include "garage-controller.metricsAddress" . | quote }}
+            {{- if .Values.controller.reconcileInterval }}
+            - name: GARAGE_CONTROLLER_RECONCILE_INTERVAL
+              value: {{ .Values.controller.reconcileInterval | quote }}
+            {{- end }}
+            {{- if .Values.garage.s3Endpoint }}
+            - name: GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT
+              value: {{ .Values.garage.s3Endpoint | quote }}
+            {{- end }}
+            {{- if .Values.garage.s3Region }}
+            - name: GARAGE_CONTROLLER_GARAGE_S3_REGION
+              value: {{ .Values.garage.s3Region | quote }}
+            {{- end }}
+            {{- with .Values.controller.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            {{- toYaml .Values.controller.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.controller.readinessProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.controller.securityContext | nindent 12 }}
+          {{- with .Values.controller.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.controller.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

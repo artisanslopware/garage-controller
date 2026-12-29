@@ -1,0 +1,21 @@
+suite: controller service
+templates:
+  - service.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: renders controller service settings without exposing metrics externally
+    set:
+      controller.service.type: LoadBalancer
+      controller.service.port: 9090
+    asserts:
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - lengthEqual:
+          path: spec.ports
+          count: 1
+      - equal:
+          path: spec.ports[0].port
+          value: 9090

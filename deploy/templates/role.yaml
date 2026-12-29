@@ -1,0 +1,9 @@
+{{- $role := .Files.Get "files/rbac/role.yaml" | fromYaml }}
+apiVersion: {{ $role.apiVersion }}
+kind: {{ $role.kind }}
+metadata:
+  name: {{ include "garage-controller.fullname" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+rules:
+  {{- toYaml $role.rules | nindent 2 }}

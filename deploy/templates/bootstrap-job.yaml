@@ -1,0 +1,73 @@
+{{- if .Values.bootstrap.createAdminToken }}
+{{- $layout := .Values.bootstrap.layout | default dict }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      {{- with .Values.bootstrap.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        app.kubernetes.io/name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+        {{- with .Values.bootstrap.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+      {{- with .Values.bootstrap.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "garage-controller.scheduling" . }}
+      {{- . | trim | nindent 6 }}
+      {{- end }}
+      {{- with .Values.controller.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: bootstrap
+          image: {{ include "garage-controller.image" . | quote }}
+          imagePullPolicy: {{ .Values.controller.image.pullPolicy }}
+          resources: {{- toYaml .Values.bootstrap.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.bootstrap.securityContext | nindent 12 }}
+          env:
+            {{- include "garage-controller.bootstrapEnv" . | nindent 12 }}
+            - name: GARAGE_BOOTSTRAP_ADMIN_ENDPOINT
+              value: {{ default .Values.garage.adminEndpoint .Values.garage.adminPodEndpoint | quote }}
+            - name: GARAGE_BOOTSTRAP_LAYOUT_ZONE
+              value: {{ if hasKey $layout "zone" }}{{ $layout.zone | toString | quote }}{{ else }}""{{ end }}
+            - name: GARAGE_BOOTSTRAP_LAYOUT_CAPACITY
+              value: {{ if hasKey $layout "capacity" }}{{ if kindIs "float64" $layout.capacity }}{{ printf "%.0f" $layout.capacity | quote }}{{ else }}{{ $layout.capacity | toString | quote }}{{ end }}{{ else }}""{{ end }}
+            {{- with .Values.bootstrap.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          command:
+            - /usr/local/bin/garage-controller
+          args:
+            - bootstrap
+          {{- with .Values.bootstrap.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.bootstrap.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

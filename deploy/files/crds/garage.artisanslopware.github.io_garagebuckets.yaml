@@ -1,0 +1,542 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: garagebuckets.garage.artisanslopware.github.io
+spec:
+  group: garage.artisanslopware.github.io
+  names:
+    categories:
+    - garage
+    kind: GarageBucket
+    listKind: GarageBucketList
+    plural: garagebuckets
+    shortNames:
+    - gbucket
+    singular: garagebucket
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.globalAlias
+      name: GlobalAlias
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .status.bucketID
+      name: BucketID
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: GarageBucket is the Schema for the garagebuckets API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: GarageBucketSpec defines the desired state of a Garage bucket.
+            properties:
+              adopt:
+                default: false
+                description: Adopt allows an unbound resource to take ownership of
+                  an existing Garage bucket matching globalAlias.
+                type: boolean
+              configMapName:
+                description: ConfigMapName optionally names a controller-managed ConfigMap
+                  in this namespace populated with BUCKET_NAME and, when configured
+                  on the controller, S3_ENDPOINT.
+                maxLength: 253
+                minLength: 1
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                type: string
+              corsRules:
+                description: CORSRules configures Cross-Origin Resource Sharing rules
+                  on the bucket. Omit to leave existing CORS rules unmanaged; set
+                  to [] to clear all rules.
+                items:
+                  description: GarageBucketCORSRule defines a Cross-Origin Resource
+                    Sharing rule on a Garage bucket.
+                  properties:
+                    allowedHeaders:
+                      description: AllowedHeaders lists request headers permitted
+                        in preflight requests.
+                      items:
+                        type: string
+                      type: array
+                    allowedMethods:
+                      description: AllowedMethods lists HTTP methods permitted for
+                        matching origins.
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    allowedOrigins:
+                      description: AllowedOrigins lists origins permitted to access
+                        the bucket.
+                      items:
+                        type: string
+                      minItems: 1
+                      type: array
+                    exposeHeaders:
+                      description: ExposeHeaders lists response headers exposed to
+                        browser clients.
+                      items:
+                        type: string
+                      type: array
+                    id:
+                      description: ID is an optional identifier for the CORS rule.
+                      type: string
+                    maxAgeSeconds:
+                      description: MaxAgeSeconds sets how long browsers may cache
+                        preflight responses.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                  required:
+                  - allowedMethods
+                  - allowedOrigins
+                  type: object
+                type: array
+              deletionPolicy:
+                default: Retain
+                description: DeletionPolicy controls whether deleting this resource
+                  deletes its Garage bucket.
+                enum:
+                - Retain
+                - Delete
+                type: string
+              globalAlias:
+                description: GlobalAlias is the global alias used to identify the
+                  bucket in Garage.
+                minLength: 1
+                type: string
+              lifecycleRules:
+                description: 'LifecycleRules configures object retention and lifecycle
+                  rules on the bucket. Omit before management to leave external rules
+                  untouched; set a non-empty list to own and enforce all rules; set
+                  [] to own and enforce the absence of rules. Once managed, omitting
+                  lifecycleRules or deleting the CR with deletionPolicy: Retain clears
+                  managed rules and verifies removal before relinquishing ownership.'
+                items:
+                  description: GarageBucketLifecycleRule defines an object retention
+                    or lifecycle rule on a Garage bucket.
+                  properties:
+                    abortIncompleteMultipartUpload:
+                      description: AbortIncompleteMultipartUpload configures automatic
+                        cleanup of incomplete multipart uploads.
+                      properties:
+                        daysAfterInitiation:
+                          description: DaysAfterInitiation sets the number of days
+                            after upload initiation before incomplete multipart uploads
+                            are aborted.
+                          format: int32
+                          maximum: 2147483647
+                          minimum: 1
+                          type: integer
+                      required:
+                      - daysAfterInitiation
+                      type: object
+                    enabled:
+                      description: Enabled controls whether the lifecycle rule is
+                        active.
+                      type: boolean
+                    expiration:
+                      description: Expiration configures automatic deletion of matching
+                        objects.
+                      properties:
+                        date:
+                          description: Date sets the UTC date when matching objects
+                            expire (YYYY-MM-DD or YYYY-MM-DDT00:00:00Z).
+                          pattern: ^\d{4}-\d{2}-\d{2}(T00:00:00Z)?$
+                          type: string
+                        days:
+                          description: Days sets the number of days after object creation
+                            before matching objects expire.
+                          format: int32
+                          maximum: 2147483647
+                          minimum: 1
+                          type: integer
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of days or date must be set
+                        rule: '(has(self.days) ? 1 : 0) + (has(self.date) && size(self.date)
+                          > 0 ? 1 : 0) == 1'
+                    filter:
+                      description: 'Filter restricts which objects or multipart uploads
+                        this rule applies to. Set matchAll: true to match all objects
+                        explicitly.'
+                      properties:
+                        matchAll:
+                          description: MatchAll explicitly applies the rule to all
+                            objects in the bucket. Cannot be combined with prefix
+                            or object size filters.
+                          type: boolean
+                        objectSizeGreaterThan:
+                          description: ObjectSizeGreaterThan matches objects strictly
+                            larger than this Kubernetes byte quantity string (for
+                            example "1Ki" or "1.5Gi"; applies to expiration rules
+                            only).
+                          maxLength: 64
+                          minLength: 1
+                          type: string
+                          x-kubernetes-validations:
+                          - message: objectSizeGreaterThan must be a non-negative
+                              Kubernetes quantity
+                            rule: isQuantity(self) && quantity(self).compareTo(quantity('0'))
+                              >= 0
+                        objectSizeLessThan:
+                          description: ObjectSizeLessThan matches objects strictly
+                            smaller than this Kubernetes byte quantity string (for
+                            example "10Mi"; applies to expiration rules only).
+                          maxLength: 64
+                          minLength: 1
+                          type: string
+                          x-kubernetes-validations:
+                          - message: objectSizeLessThan must be a non-negative Kubernetes
+                              quantity
+                            rule: isQuantity(self) && quantity(self).compareTo(quantity('0'))
+                              >= 0
+                        prefix:
+                          description: Prefix matches object keys starting with this
+                            prefix.
+                          minLength: 1
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: 'filter must set either matchAll: true alone or at
+                          least one of prefix, objectSizeGreaterThan, or objectSizeLessThan'
+                        rule: ((has(self.matchAll) && self.matchAll) && !has(self.prefix)
+                          && !has(self.objectSizeGreaterThan) && !has(self.objectSizeLessThan))
+                          || (!(has(self.matchAll) && self.matchAll) && (has(self.prefix)
+                          || has(self.objectSizeGreaterThan) || has(self.objectSizeLessThan)))
+                      - message: objectSizeGreaterThan must be less than objectSizeLessThan
+                        rule: '!(has(self.objectSizeGreaterThan) && has(self.objectSizeLessThan))
+                          || !isQuantity(self.objectSizeGreaterThan) || !isQuantity(self.objectSizeLessThan)
+                          || quantity(self.objectSizeGreaterThan).isLessThan(quantity(self.objectSizeLessThan))'
+                    id:
+                      description: ID is an optional identifier for the lifecycle
+                        rule.
+                      type: string
+                  required:
+                  - enabled
+                  - filter
+                  type: object
+                  x-kubernetes-validations:
+                  - message: at least one of expiration or abortIncompleteMultipartUpload
+                      must be set
+                    rule: has(self.expiration) || has(self.abortIncompleteMultipartUpload)
+                  - message: objectSizeGreaterThan and objectSizeLessThan cannot be
+                      combined with abortIncompleteMultipartUpload
+                    rule: '!has(self.abortIncompleteMultipartUpload) || (!has(self.filter.objectSizeGreaterThan)
+                      && !has(self.filter.objectSizeLessThan))'
+                maxItems: 1000
+                type: array
+              localAliases:
+                description: LocalAliases declares key-scoped aliases managed on this
+                  bucket.
+                items:
+                  description: GarageBucketLocalAlias declares a bucket alias scoped
+                    to a GarageAccessKey in this namespace.
+                  properties:
+                    accessKeyRef:
+                      description: AccessKeyRef names a GarageAccessKey in this namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    alias:
+                      description: Alias is the bucket alias scoped to the referenced
+                        access key.
+                      minLength: 1
+                      type: string
+                  required:
+                  - accessKeyRef
+                  - alias
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - accessKeyRef
+                - alias
+                x-kubernetes-list-type: map
+              quotas:
+                description: Quotas limits storage size and object count on the bucket.
+                  Omit to leave existing quotas unmanaged; set to {} to clear both
+                  limits.
+                properties:
+                  maxObjects:
+                    description: MaxObjects limits the number of objects stored in
+                      the bucket. Omit to leave object count unlimited.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  maxSize:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: MaxSize limits total object bytes stored in the bucket.
+                      Omit to leave size unlimited.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                type: object
+              websiteAccess:
+                description: 'WebsiteAccess configures static website hosting on the
+                  bucket. Omit to leave existing website settings unmanaged; set enabled:
+                  false to disable.'
+                properties:
+                  enabled:
+                    description: Enabled controls whether static website access is
+                      enabled for the bucket.
+                    type: boolean
+                  errorDocument:
+                    description: ErrorDocument is the optional object key served on
+                      errors when website access is enabled.
+                    type: string
+                  indexDocument:
+                    description: IndexDocument is the suffix appended to directory
+                      requests when website access is enabled.
+                    type: string
+                  routingRules:
+                    description: RoutingRules defines optional website redirect and
+                      rewrite rules.
+                    items:
+                      description: GarageBucketWebsiteRoutingRule defines a conditional
+                        website redirect rule.
+                      properties:
+                        condition:
+                          description: Condition selects which website requests trigger
+                            this redirect rule.
+                          properties:
+                            httpErrorCodeReturnedEquals:
+                              description: HTTPErrorCodeReturnedEquals matches responses
+                                returning this HTTP error status code.
+                              format: int32
+                              maximum: 599
+                              minimum: 100
+                              type: integer
+                            keyPrefixEquals:
+                              description: KeyPrefixEquals matches object keys starting
+                                with this prefix.
+                              type: string
+                          type: object
+                        redirect:
+                          description: Redirect specifies how matching website requests
+                            are redirected or rewritten.
+                          properties:
+                            hostName:
+                              description: HostName sets the redirect target host
+                                name.
+                              type: string
+                            httpRedirectCode:
+                              description: HTTPRedirectCode sets the HTTP status code
+                                returned for the redirect or rewrite. Defaults to
+                                302 in Garage.
+                              enum:
+                              - 200
+                              - 301
+                              - 302
+                              - 303
+                              - 307
+                              - 308
+                              - 404
+                              format: int32
+                              type: integer
+                            protocol:
+                              description: Protocol sets the redirect target protocol.
+                              enum:
+                              - http
+                              - https
+                              type: string
+                            replaceKeyPrefixWith:
+                              description: ReplaceKeyPrefixWith replaces the matched
+                                key prefix in the redirect target.
+                              type: string
+                            replaceKeyWith:
+                              description: ReplaceKeyWith replaces the entire object
+                                key in the redirect target.
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: replaceKeyPrefixWith and replaceKeyWith cannot
+                              both be set
+                            rule: '!(has(self.replaceKeyPrefixWith) && has(self.replaceKeyWith))'
+                      required:
+                      - redirect
+                      type: object
+                    type: array
+                required:
+                - enabled
+                type: object
+                x-kubernetes-validations:
+                - message: indexDocument is required when websiteAccess is enabled
+                  rule: '!self.enabled || (has(self.indexDocument) && size(self.indexDocument)
+                    > 0)'
+                - message: indexDocument, errorDocument, and routingRules must not
+                    be set when websiteAccess is disabled
+                  rule: self.enabled || (!has(self.indexDocument) && !has(self.errorDocument)
+                    && (!has(self.routingRules) || size(self.routingRules) == 0))
+            required:
+            - globalAlias
+            type: object
+            x-kubernetes-validations:
+            - message: globalAlias must not use the reserved gc-uid- prefix
+              rule: '!self.globalAlias.startsWith(''gc-uid-'')'
+          status:
+            description: GarageBucketStatus defines the observed state of a Garage
+              bucket.
+            properties:
+              adoptingBucketID:
+                description: AdoptingBucketID records a pending adoption claim for
+                  a Garage bucket ID before binding ownership.
+                type: string
+              bucketID:
+                description: BucketID is Garage's stable identifier for the bucket.
+                type: string
+              conditions:
+                description: Conditions represent the latest available observations
+                  of the bucket.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              invalidGlobalAlias:
+                description: InvalidGlobalAlias records a spec.globalAlias value rejected
+                  by Garage or reserved by the controller.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the latest generation observed
+                  by the controller.
+                format: int64
+                type: integer
+              ownedGlobalAliases:
+                description: OwnedGlobalAliases identifies global aliases this resource
+                  is authorized to add and remove on BucketID.
+                items:
+                  type: string
+                type: array
+              ownedLifecycle:
+                description: OwnedLifecycle reports whether this resource owns lifecycle
+                  rules on BucketID.
+                type: boolean
+              ownedLocalAliases:
+                description: OwnedLocalAliases identifies key-scoped local aliases
+                  this resource is authorized to add and remove.
+                items:
+                  description: GarageBucketOwnedLocalAlias records a key-scoped local
+                    alias owned by this resource.
+                  properties:
+                    accessKeyID:
+                      description: AccessKeyID is Garage's stable identifier for the
+                        access key.
+                      type: string
+                    alias:
+                      description: Alias is the local alias owned on this bucket for
+                        AccessKeyID.
+                      type: string
+                  required:
+                  - accessKeyID
+                  - alias
+                  type: object
+                type: array
+              provisioning:
+                description: Provisioning records an in-flight reservation-based bucket
+                  creation or staging cleanup.
+                properties:
+                  phase:
+                    description: Phase distinguishes active provisioning from staging
+                      cleanup.
+                    enum:
+                    - reserved
+                    - abandoning
+                    type: string
+                  reservationAlias:
+                    description: ReservationAlias is the deterministic UID-bound alias
+                      used during creation.
+                    type: string
+                required:
+                - phase
+                - reservationAlias
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

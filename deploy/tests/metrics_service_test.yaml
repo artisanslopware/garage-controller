@@ -1,0 +1,66 @@
+suite: metrics service
+templates:
+  - metrics-service.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: renders a dedicated ClusterIP metrics Service by default
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: garage-controller-metrics
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: metrics
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.selector
+          value:
+            app.kubernetes.io/name: garage-controller
+            app.kubernetes.io/instance: garage-controller
+      - equal:
+          path: spec.ports
+          value:
+            - name: metrics
+              port: 8081
+              targetPort: metrics
+              protocol: TCP
+
+  - it: stays ClusterIP even when controller.service.type is LoadBalancer
+    set:
+      controller.service.type: LoadBalancer
+      metrics.port: 9100
+    asserts:
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports[0].port
+          value: 9100
+
+  - it: omits the metrics Service when metrics are disabled
+    set:
+      metrics.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: keeps the metrics Service name within 63 characters for long fullname overrides
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-metrics
+
+  - it: rejects a 63-character fullname ending in -metrics that collides with the controller Service
+    set:
+      fullnameOverride: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-metrics
+    asserts:
+      - failedTemplate:
+          errorPattern: collides with the controller Service name

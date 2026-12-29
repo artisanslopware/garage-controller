@@ -1,0 +1,659 @@
+suite: chart values schema
+templates:
+  - bootstrap-job.yaml
+release:
+  name: garage-controller
+  namespace: garage-operator
+tests:
+  - it: rejects unsupported log levels
+    set:
+      controller.logLevel: trace
+    asserts:
+      - failedTemplate:
+          errorPattern: logLevel
+
+  - it: reserves the controller log level
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_LOG_LEVEL
+          value: debug
+    asserts:
+      - failedTemplate:
+          errorPattern: extraEnv
+
+  - it: reserves the controller reconcile interval environment variable
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_RECONCILE_INTERVAL
+          value: 15m
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: accepts valid controller reconcile intervals
+    set:
+      controller.reconcileInterval: 1h30m15s
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: accepts zero-prefixed positive controller reconcile interval
+    set:
+      controller.reconcileInterval: 0m1s
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: rejects zero controller reconcile interval
+    set:
+      controller.reconcileInterval: 0s
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects all-zero compound controller reconcile interval
+    set:
+      controller.reconcileInterval: 0h0m0s
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects sub-second controller reconcile interval
+    set:
+      controller.reconcileInterval: 500ms
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects fractional-minute controller reconcile interval
+    set:
+      controller.reconcileInterval: 0.01m
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects zero-minute fractional-second controller reconcile interval
+    set:
+      controller.reconcileInterval: 0m0.5s
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects millisecond controller reconcile interval
+    set:
+      controller.reconcileInterval: 1500ms
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects mixed second-millisecond controller reconcile interval
+    set:
+      controller.reconcileInterval: 1s500ms
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects excessive-digit controller reconcile interval
+    set:
+      controller.reconcileInterval: 9999999h
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects negative controller reconcile interval
+    set:
+      controller.reconcileInterval: -15m
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects unsupported unit in controller reconcile interval
+    set:
+      controller.reconcileInterval: 1d
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects non-string controller reconcile interval
+    set:
+      controller.reconcileInterval: 3600
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/reconcileInterval
+
+  - it: rejects a null controller values map
+    set:
+      controller: null
+    asserts:
+      - failedTemplate:
+          errorPattern: controller
+
+  - it: rejects a null Garage values map
+    set:
+      garage: null
+    asserts:
+      - failedTemplate:
+          errorPattern: garage
+
+  - it: rejects a null bootstrap values map
+    set:
+      bootstrap: null
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap
+
+  - it: rejects a non-boolean bootstrap toggle
+    set:
+      bootstrap.createAdminToken: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/createAdminToken
+
+  - it: rejects an unknown top-level value
+    set:
+      unexpected: value
+    asserts:
+      - failedTemplate:
+          errorPattern: unexpected
+
+  - it: accepts global values for umbrella chart usage
+    set:
+      global:
+        imagePullSecrets:
+          - name: shared-registry
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: rejects removed controller.listenAddress chart value
+    set:
+      controller.listenAddress: ":9090"
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/listenAddress
+
+  - it: rejects invalid controller service port
+    set:
+      controller.service.port: 70000
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/service/port
+
+  - it: rejects a null Garage namespace when bootstrap is enabled
+    set:
+      garage.namespace: null
+    asserts:
+      - failedTemplate:
+          errorPattern: garage
+
+  - it: rejects an empty Garage namespace when bootstrap is enabled
+    set:
+      garage.namespace: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/namespace
+
+  - it: allows an empty Garage namespace when bootstrap is disabled
+    set:
+      bootstrap.createAdminToken: false
+      garage.namespace: ""
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: rejects a partial first-layout declaration
+    set:
+      bootstrap.layout.zone: zone-a
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/layout
+
+  - it: rejects an empty first-layout zone
+    set:
+      bootstrap.layout.zone: ""
+      bootstrap.layout.capacity: "100Gi"
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/layout/zone
+
+  - it: rejects an unknown first-layout field
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: "100Gi"
+      bootstrap.layout.node: node-a
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/layout
+
+  - it: rejects a capacity outside the signed byte range
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: 9223372036854775808
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/layout/capacity
+
+  - it: rejects an unsafe unquoted capacity
+    set:
+      bootstrap.layout.zone: zone-a
+      bootstrap.layout.capacity: 9007199254740993
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/layout/capacity
+
+  - it: rejects malformed image digests
+    set:
+      controller.image.digest: sha256:abc
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/image/digest
+
+  - it: rejects selector label overrides
+    set:
+      controller.podLabels:
+        app.kubernetes.io/instance: other
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/podLabels
+
+  - it: rejects overrides of chart-managed environment variables
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_GARAGE_ADMIN_TOKEN
+          value: other
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: reserves the controller S3 endpoint environment variable
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT
+          value: http://s3.example.test:3900
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: reserves the controller S3 region environment variable
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_GARAGE_S3_REGION
+          value: garage
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: rejects an invalid Garage admin endpoint
+    set:
+      garage.adminEndpoint: garage-admin:3903
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/adminEndpoint
+
+  - it: rejects an authenticated Garage admin endpoint without echoing credentials
+    set:
+      garage.adminEndpoint: https://secret-user:secret-pass@garage-admin.garage.svc:3903?token=secret-query
+    asserts:
+      - failedTemplate:
+          errorPattern: "^values don't meet the specifications of the schema\\(s\\) in the following chart\\(s\\):\ngarage-controller:\n- at '/garage/adminEndpoint': 'allOf' failed\n  - at '/garage/adminEndpoint': 'not' failed\\s*$"
+
+  - it: rejects an invalid Garage admin pod endpoint
+    set:
+      garage.adminPodEndpoint: http://garage-0:3903#frag
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/adminPodEndpoint
+
+  - it: accepts Garage admin endpoints with path prefixes, IPv6 literals, and @ in paths
+    set:
+      garage.adminEndpoint: https://[2001:db8::1]:3903/@admin
+      garage.adminPodEndpoint: http://[::ffff:127.0.0.1]:3903/prefix
+      garage.s3Endpoint: https://s3.example.test/@tenant/s3
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: rejects a non-string Garage S3 endpoint
+    set:
+      garage.s3Endpoint: 3900
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/s3Endpoint
+
+  - it: rejects an invalid Garage S3 endpoint
+    set:
+      garage.s3Endpoint: garage-s3:3900
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/s3Endpoint
+
+  - it: rejects an authenticated Garage S3 endpoint without echoing credentials
+    set:
+      garage.s3Endpoint: https://secret-user:secret-pass@s3.example.test?token=secret-query
+    asserts:
+      - failedTemplate:
+          errorPattern: "^values don't meet the specifications of the schema\\(s\\) in the following chart\\(s\\):\ngarage-controller:\n- at '/garage/s3Endpoint': 'not' failed\\s*$"
+
+  - it: rejects a hostless Garage S3 endpoint
+    set:
+      garage.s3Endpoint: http://:3900
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/s3Endpoint
+
+  - it: rejects an out-of-range Garage S3 endpoint port
+    set:
+      garage.s3Endpoint: https://s3.example.test:99999
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/s3Endpoint
+
+  - it: rejects an invalid Garage S3 region
+    set:
+      garage.s3Region: invalid region
+    asserts:
+      - failedTemplate:
+          errorPattern: garage/s3Region
+
+  - it: rejects image pull secrets without names
+    set:
+      controller.imagePullSecrets:
+        - {}
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/imagePullSecrets
+
+  - it: rejects an environment variable with both value and valueFrom
+    set:
+      controller.extraEnv:
+        - name: POD_NAME
+          value: example
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: rejects invalid crds
+    set:
+      crds: null
+    asserts:
+      - failedTemplate:
+          errorPattern: crds
+
+  - it: rejects invalid crds.install
+    set:
+      crds.install: "true"
+    asserts:
+      - failedTemplate:
+          errorPattern: crds
+
+  - it: rejects invalid crds.keep
+    set:
+      crds.keep: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: crds
+
+  - it: rejects invalid crds.unknown
+    set:
+      crds.unknown: true
+    asserts:
+      - failedTemplate:
+          errorPattern: crds
+
+  - it: reserves the controller metrics address environment variable
+    set:
+      controller.extraEnv:
+        - name: GARAGE_CONTROLLER_METRICS_ADDRESS
+          value: ":9100"
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraEnv
+
+  - it: rejects a null metrics values map
+    set:
+      metrics: null
+    asserts:
+      - failedTemplate:
+          errorPattern: metrics
+
+  - it: rejects enabling ServiceMonitor when metrics are disabled
+    set:
+      metrics.enabled: false
+      metrics.serviceMonitor.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: serviceMonitor
+
+  - it: rejects enabling metrics NetworkPolicy when metrics are disabled
+    set:
+      metrics.enabled: false
+      metrics.networkPolicy.enabled: true
+      metrics.networkPolicy.ingressFrom:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy
+
+  - it: rejects enabling metrics NetworkPolicy without ingress peers
+    set:
+      metrics.networkPolicy.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy/ingressFrom
+
+  - it: rejects empty peer objects in metrics NetworkPolicy ingressFrom
+    set:
+      metrics.networkPolicy.enabled: true
+      metrics.networkPolicy.ingressFrom:
+        - {}
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy/ingressFrom
+
+  - it: rejects combining ipBlock with namespaceSelector in metrics NetworkPolicy ingressFrom
+    set:
+      metrics.networkPolicy.enabled: true
+      metrics.networkPolicy.ingressFrom:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+          namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy/ingressFrom
+
+  - it: rejects combining ipBlock with podSelector in metrics NetworkPolicy ingressFrom
+    set:
+      metrics.networkPolicy.enabled: true
+      metrics.networkPolicy.ingressFrom:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy/ingressFrom
+
+  - it: accepts ipBlock alone and combined namespaceSelector and podSelector in metrics NetworkPolicy
+    set:
+      metrics.networkPolicy.enabled: true
+      metrics.networkPolicy.ingressFrom:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: rejects unknown networkPolicy fields
+    set:
+      metrics.networkPolicy.unknown: true
+    asserts:
+      - failedTemplate:
+          errorPattern: networkPolicy
+
+  - it: rejects removed metrics.address chart value
+    set:
+      metrics.address: ":8081"
+    asserts:
+      - failedTemplate:
+          errorPattern: metrics
+
+  - it: rejects chart-owned labels in serviceMonitor.labels
+    set:
+      metrics.serviceMonitor.labels:
+        app.kubernetes.io/managed-by: other
+    asserts:
+      - failedTemplate:
+          errorPattern: serviceMonitor/labels
+
+  - it: rejects invalid metrics port
+    set:
+      metrics.port: 70000
+    asserts:
+      - failedTemplate:
+          errorPattern: metrics/port
+
+  - it: rejects unknown serviceMonitor fields
+    set:
+      metrics.serviceMonitor.unknown: true
+    asserts:
+      - failedTemplate:
+          errorPattern: serviceMonitor
+
+  - it: rejects a null rbac values map
+    set:
+      rbac: null
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac
+
+  - it: rejects a non-boolean clusterWideSecrets toggle
+    set:
+      rbac.clusterWideSecrets: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac/clusterWideSecrets
+
+  - it: rejects unknown rbac fields
+    set:
+      rbac.unknown: true
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac
+
+  - it: rejects combining clusterWideSecrets true with non-empty secretNamespaces
+    set:
+      rbac.clusterWideSecrets: true
+      rbac.secretNamespaces:
+        - apps
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac/secretNamespaces
+
+  - it: rejects empty namespace names in rbac secretNamespaces
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - ""
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac/secretNamespaces
+
+  - it: rejects invalid DNS label in rbac secretNamespaces
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - Invalid_NS
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac/secretNamespaces
+
+  - it: rejects duplicate namespaces in rbac secretNamespaces
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - apps
+        - apps
+    asserts:
+      - failedTemplate:
+          errorPattern: rbac/secretNamespaces
+
+  - it: rejects null rbac secretNamespaces
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces: null
+    asserts:
+      - failedTemplate:
+          errorPattern: secretNamespaces
+
+  - it: accepts valid namespace list when clusterWideSecrets is false
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - apps
+        - media
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: rejects bootstrap podLabels overriding chart-owned labels
+    set:
+      bootstrap.podLabels:
+        app.kubernetes.io/name: other
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/podLabels
+
+  - it: rejects controller extraVolumes without a name
+    set:
+      controller.extraVolumes:
+        - emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraVolumes
+
+  - it: rejects controller extraVolumeMounts without mountPath
+    set:
+      controller.extraVolumeMounts:
+        - name: custom-ca
+    asserts:
+      - failedTemplate:
+          errorPattern: controller/extraVolumeMounts
+
+  - it: reserves chart-managed bootstrap environment variables in bootstrap extraEnv
+    set:
+      bootstrap.extraEnv:
+        - name: GARAGE_BOOTSTRAP_ADMIN_ENDPOINT
+          value: https://override.example.test
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/extraEnv
+
+  - it: rejects bootstrap extraVolumes without a name
+    set:
+      bootstrap.extraVolumes:
+        - emptyDir: {}
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/extraVolumes
+
+  - it: rejects bootstrap extraVolumeMounts without mountPath
+    set:
+      bootstrap.extraVolumeMounts:
+        - name: custom-ca
+    asserts:
+      - failedTemplate:
+          errorPattern: bootstrap/extraVolumeMounts

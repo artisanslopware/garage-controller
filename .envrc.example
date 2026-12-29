@@ -1,0 +1,20 @@
+use flake
+
+source_kubeconfig="${KUBECONFIG:-$HOME/.kube/config}"
+
+if ! kubectl --kubeconfig="$source_kubeconfig" config get-contexts docker-desktop >/dev/null 2>&1; then
+	source_kubeconfig="$HOME/.kube/config"
+fi
+
+if ! kubectl --kubeconfig="$source_kubeconfig" config get-contexts docker-desktop >/dev/null 2>&1; then
+	echo "garage-controller: Docker Desktop Kubernetes context 'docker-desktop' is unavailable."
+	echo "Enable Docker Desktop Kubernetes, then run: direnv reload"
+	return 1
+fi
+
+project_kubeconfig="$(direnv_layout_dir)/docker-desktop-kubeconfig"
+mkdir -p "$(dirname "$project_kubeconfig")"
+kubectl --kubeconfig="$source_kubeconfig" config view \
+	--flatten --minify --context docker-desktop >"$project_kubeconfig" || return
+chmod 600 "$project_kubeconfig"
+export KUBECONFIG="$project_kubeconfig"

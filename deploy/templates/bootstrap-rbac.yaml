@@ -1,0 +1,350 @@
+{{- if .Values.bootstrap.createAdminToken }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "garage-controller.bootstrapGarageRoleName" . }}
+  namespace: {{ .Values.garage.namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-9"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - get
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapGarageRoleName" . }}
+  namespace: {{ .Values.garage.namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-7"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "garage-controller.bootstrapGarageRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "garage-controller.bootstrapSecretRoleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-8"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - {{ include "garage-controller.adminTokenSecretName" . | quote }}
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapSecretRoleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-7"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "garage-controller.bootstrapSecretRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupSecretRoleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-9"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - {{ include "garage-controller.adminTokenSecretName" . | quote }}
+    verbs:
+      - get
+      - patch
+      - delete
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - rolebindings
+      - roles
+    resourceNames:
+      - {{ include "garage-controller.bootstrapSecretRoleName" . | quote }}
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    resourceNames:
+      - {{ include "garage-controller.bootstrapServiceAccountName" . | quote }}
+    verbs:
+      - get
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupSecretRoleName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-8"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "garage-controller.bootstrapCleanupSecretRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapCleanupJobName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupJobName" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "garage-controller.bootstrapLayoutClusterRoleName" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-9"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+rules:
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    resourceNames: [garagelayouts.garage.artisanslopware.github.io]
+    verbs: [get]
+  - apiGroups:
+      - garage.artisanslopware.github.io
+    resources:
+      - garagelayouts
+    verbs:
+      - get
+      - create
+      - update
+  - apiGroups:
+      - garage.artisanslopware.github.io
+    resources:
+      - garagelayouts/status
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - garage.artisanslopware.github.io
+    resources:
+      - garagelayouts/finalizers
+    verbs:
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapLayoutClusterRoleBindingName" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-7"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+    {{ include "garage-controller.bootstrapReleaseNameAnnotation" . }}: {{ .Release.Name | quote }}
+    {{ include "garage-controller.bootstrapReleaseNamespaceAnnotation" . }}: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "garage-controller.bootstrapLayoutClusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapServiceAccountName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupGarageRoleName" . }}
+  namespace: {{ .Values.garage.namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-9"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - get
+      - create
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - rolebindings
+      - roles
+    resourceNames:
+      - {{ include "garage-controller.bootstrapGarageRoleName" . | quote }}
+    verbs:
+      - get
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupGarageRoleName" . }}
+  namespace: {{ .Values.garage.namespace | quote }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-7"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "garage-controller.bootstrapCleanupGarageRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapCleanupJobName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupLayoutClusterRoleName" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-9"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+rules:
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+      - clusterroles
+    resourceNames:
+      - {{ include "garage-controller.bootstrapLayoutClusterRoleName" . | quote }}
+    verbs:
+      - get
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "garage-controller.bootstrapCleanupLayoutClusterRoleName" . }}
+  labels:
+    {{- include "garage-controller.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-delete
+    helm.sh/hook-weight: "-7"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded,hook-failed
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "garage-controller.bootstrapCleanupLayoutClusterRoleName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "garage-controller.bootstrapCleanupJobName" . }}
+    namespace: {{ .Release.Namespace | quote }}
+{{- end }}

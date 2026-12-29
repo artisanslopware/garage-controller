@@ -1,0 +1,30 @@
+name: Shell
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-checks:
+    name: Test scripts and lint scripts and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Test shell
+        run: nix develop .#shell-checks --command make test-shell
+      - name: Lint shell
+        run: nix develop .#shell-checks --command make lint-shell
+      - name: Lint GitHub Actions
+        run: nix develop .#shell-checks --command make lint-actions

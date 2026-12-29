@@ -1,0 +1,650 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "crds",
+    "rbac",
+    "controller",
+    "garage",
+    "bootstrap",
+    "metrics"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "endpointURL": {
+      "type": "string",
+      "maxLength": 2048,
+      "if": {
+        "pattern": "^([^/?#]*://)?[^/?#]*@|[?#]"
+      },
+      "then": {
+        "not": {}
+      },
+      "else": {
+        "pattern": "^$|^https?://([A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]+\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^\\s?#]*)?$"
+      }
+    },
+    "extraVolumes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "extraVolumeMounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "mountPath"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mountPath": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "crds": {
+      "type": "object",
+      "required": ["install", "keep"],
+      "additionalProperties": false,
+      "properties": {
+        "install": {"type": "boolean"},
+        "keep": {"type": "boolean"}
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "required": ["clusterWideSecrets", "secretNamespaces"],
+      "additionalProperties": false,
+      "properties": {
+        "clusterWideSecrets": {"type": "boolean"},
+        "secretNamespaces": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "clusterWideSecrets": {"const": true}
+        },
+        "required": ["clusterWideSecrets"]
+      },
+      "then": {
+        "properties": {
+          "secretNamespaces": {"maxItems": 0}
+        }
+      }
+    },
+    "controller": {
+      "type": "object",
+      "properties": {
+        "logLevel": {
+          "type": "string",
+          "enum": ["debug", "info", "warn", "error"]
+        },
+        "reconcileInterval": {
+          "type": "string",
+          "pattern": "^$|^([0-9]{1,6}h)?([0-9]{1,6}m)?([0-9]{1,6}s)?$",
+          "not": {
+            "pattern": "^(0+[hms])+$"
+          }
+        },
+        "listenAddress": false,
+        "service": {
+          "type": "object",
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "digest": {
+              "type": "string",
+              "pattern": "^$|^sha256:[a-f0-9]{64}$"
+            }
+          }
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "properties": {
+            "app.kubernetes.io/name": false,
+            "app.kubernetes.io/instance": false
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "not": {
+                  "enum": [
+                    "GARAGE_CONTROLLER_LISTEN_ADDRESS",
+                    "GARAGE_CONTROLLER_LOG_LEVEL",
+                    "GARAGE_CONTROLLER_METRICS_ADDRESS",
+                    "GARAGE_CONTROLLER_RECONCILE_INTERVAL",
+                    "GARAGE_CONTROLLER_GARAGE_ADMIN_ENDPOINT",
+                    "GARAGE_CONTROLLER_GARAGE_ADMIN_TOKEN",
+                    "GARAGE_CONTROLLER_GARAGE_S3_ENDPOINT",
+                    "GARAGE_CONTROLLER_GARAGE_S3_REGION"
+                  ]
+                }
+              },
+              "value": {
+                "type": "string"
+              },
+              "valueFrom": {
+                "type": "object"
+              }
+            },
+            "not": {
+              "required": [
+                "value",
+                "valueFrom"
+              ]
+            }
+          }
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        }
+      }
+    },
+    "garage": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string"
+        },
+        "adminEndpoint": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/endpointURL"
+            },
+            {
+              "minLength": 1
+            }
+          ]
+        },
+        "adminPodEndpoint": {
+          "$ref": "#/definitions/endpointURL"
+        },
+        "s3Endpoint": {
+          "$ref": "#/definitions/endpointURL"
+        },
+        "s3Region": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "containerName": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "bootstrap": {
+      "type": "object",
+      "required": [
+        "createAdminToken"
+      ],
+      "properties": {
+        "createAdminToken": {
+          "type": "boolean"
+        },
+        "layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "capacity"
+          ],
+          "properties": {
+            "zone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "capacity": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\+?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\\+|-)?(([0-9]+(\\.[0-9]*)?)|(\\.[0-9]+))))?$"
+                }
+              ]
+            }
+          }
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "properties": {
+            "app.kubernetes.io/name": false,
+            "app.kubernetes.io/instance": false
+          }
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "not": {
+                  "enum": [
+                    "GARAGE_BOOTSTRAP_OPERATOR_NAMESPACE",
+                    "GARAGE_BOOTSTRAP_SECRET_NAME",
+                    "GARAGE_BOOTSTRAP_SECRET_KEY",
+                    "GARAGE_BOOTSTRAP_GARAGE_NAMESPACE",
+                    "GARAGE_BOOTSTRAP_GARAGE_SELECTOR",
+                    "GARAGE_BOOTSTRAP_GARAGE_CONTAINER",
+                    "GARAGE_BOOTSTRAP_RELEASE_NAME",
+                    "GARAGE_BOOTSTRAP_RELEASE_NAMESPACE",
+                    "GARAGE_BOOTSTRAP_ADMIN_ENDPOINT",
+                    "GARAGE_BOOTSTRAP_LAYOUT_ZONE",
+                    "GARAGE_BOOTSTRAP_LAYOUT_CAPACITY",
+                    "GARAGE_BOOTSTRAP_RECOVERY_ONLY",
+                    "GARAGE_BOOTSTRAP_PREFIX"
+                  ]
+                }
+              },
+              "value": {
+                "type": "string"
+              },
+              "valueFrom": {
+                "type": "object"
+              }
+            },
+            "not": {
+              "required": [
+                "value",
+                "valueFrom"
+              ]
+            }
+          }
+        },
+        "extraVolumes": {
+          "$ref": "#/definitions/extraVolumes"
+        },
+        "extraVolumeMounts": {
+          "$ref": "#/definitions/extraVolumeMounts"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "port",
+        "serviceMonitor",
+        "networkPolicy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "serviceMonitor": {
+          "type": "object",
+          "required": [
+            "enabled"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "interval": {
+              "type": "string"
+            },
+            "scrapeTimeout": {
+              "type": "string"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "properties": {
+                "helm.sh/chart": false,
+                "app.kubernetes.io/name": false,
+                "app.kubernetes.io/instance": false,
+                "app.kubernetes.io/version": false,
+                "app.kubernetes.io/managed-by": false
+              }
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "required": [
+            "enabled",
+            "ingressFrom"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "ingressFrom": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "namespaceSelector": {
+                    "type": "object"
+                  },
+                  "podSelector": {
+                    "type": "object"
+                  },
+                  "ipBlock": {
+                    "type": "object",
+                    "required": [
+                      "cidr"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "cidr": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "except": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "ipBlock"
+                    ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "namespaceSelector"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "podSelector"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "ipBlock"
+                      ]
+                    },
+                    "anyOf": [
+                      {
+                        "required": [
+                          "namespaceSelector"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "podSelector"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "then": {
+            "properties": {
+              "ingressFrom": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": false
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "then": {
+        "properties": {
+          "serviceMonitor": {
+            "properties": {
+              "enabled": {
+                "const": false
+              }
+            }
+          },
+          "networkPolicy": {
+            "properties": {
+              "enabled": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "global": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "bootstrap": {
+            "properties": {
+              "createAdminToken": {
+                "const": false
+              }
+            },
+            "required": [
+              "createAdminToken"
+            ]
+          }
+        },
+        "required": [
+          "bootstrap"
+        ]
+      },
+      "then": {
+        "properties": {
+          "bootstrap": {
+            "not": {
+              "required": [
+                "layout"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "bootstrap": {
+            "properties": {
+              "createAdminToken": {
+                "const": true
+              }
+            },
+            "required": [
+              "createAdminToken"
+            ]
+          }
+        },
+        "required": [
+          "bootstrap"
+        ]
+      },
+      "then": {
+        "properties": {
+          "garage": {
+            "required": [
+              "namespace"
+            ],
+            "properties": {
+              "namespace": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "required": [
+          "garage"
+        ]
+      }
+    }
+  ]
+}

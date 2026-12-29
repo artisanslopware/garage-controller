@@ -1,0 +1,30 @@
+name: Helm
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  helm-checks:
+    name: Validate Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Lint Helm chart
+        run: nix develop .#helm-checks --command make helm-lint
+      - name: Render Helm templates
+        run: nix develop .#helm-checks --command make helm-template
+      - name: Run Helm unit tests
+        run: nix develop .#helm-checks --command make test-helm

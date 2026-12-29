@@ -1,0 +1,285 @@
+suite: controller RBAC
+templates:
+  - role.yaml
+  - clusterrolebinding.yaml
+tests:
+  - it: binds the controller role using the overridden fullname
+    set:
+      fullnameOverride: custom-controller
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-controller
+        template: role.yaml
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+        template: role.yaml
+      - equal:
+          path: metadata.name
+          value: custom-controller
+        template: clusterrolebinding.yaml
+      - equal:
+          path: roleRef.name
+          value: custom-controller
+        template: clusterrolebinding.yaml
+  - it: grants the required controller permissions
+    template: role.yaml
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [configmaps]
+              verbs: [create, delete, get, list, update, watch]
+            - apiGroups: [apiextensions.k8s.io]
+              resourceNames:
+                - garageaccesskeys.garage.artisanslopware.github.io
+                - garagebucketpermissions.garage.artisanslopware.github.io
+                - garagebuckets.garage.artisanslopware.github.io
+                - garagelayouts.garage.artisanslopware.github.io
+              resources: [customresourcedefinitions]
+              verbs: [get]
+            - apiGroups: [events.k8s.io]
+              resources: [events]
+              verbs: [create, patch]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garageaccesskeys, garagebucketpermissions, garagebuckets, garagelayouts]
+              verbs: [get, list, patch, watch]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garageaccesskeys/finalizers, garagebucketpermissions/finalizers, garagebuckets/finalizers, garagelayouts/finalizers]
+              verbs: [update]
+            - apiGroups: [garage.artisanslopware.github.io]
+              resources: [garageaccesskeys/status, garagebucketpermissions/status, garagebuckets/status, garagelayouts/status]
+              verbs: [get, patch, update]
+
+---
+suite: admin credential access
+templates:
+  - credential-rbac.yaml
+release:
+  namespace: garage-operator
+tests:
+  - it: limits the watch to the generated Secret
+    set:
+      garage.tokenSecret.name: generated
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [secrets]
+              resourceNames: [generated]
+              verbs: [get, list, watch]
+  - it: grants the same resourceNames-pinned read-only watch for external Secrets
+    set:
+      bootstrap.createAdminToken: false
+      garage.tokenSecret.name: external-admin
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: garage-operator
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [secrets]
+              resourceNames: [external-admin]
+              verbs: [get, list, watch]
+
+---
+suite: access key Secret RBAC
+templates:
+  - secret-rbac.yaml
+release:
+  namespace: garage-operator
+tests:
+  - it: grants cluster-wide Secret access by default
+    asserts:
+      - hasDocuments:
+          count: 2
+      - isKind:
+          of: ClusterRole
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: garage-controller-secrets
+        documentIndex: 0
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [secrets]
+              verbs: [create, delete, get]
+        documentIndex: 0
+      - isKind:
+          of: ClusterRoleBinding
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: garage-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: ClusterRole
+            name: garage-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-controller
+              namespace: garage-operator
+        documentIndex: 1
+
+  - it: respects fullnameOverride and custom serviceAccount name
+    set:
+      fullnameOverride: custom-controller
+      controller.serviceAccount.name: custom-sa
+    asserts:
+      - equal:
+          path: metadata.name
+          value: custom-controller-secrets
+        documentIndex: 0
+      - equal:
+          path: roleRef.name
+          value: custom-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: subjects[0].name
+          value: custom-sa
+        documentIndex: 1
+
+  - it: omits cluster-wide Secret RBAC when disabled with empty secretNamespaces
+    set:
+      rbac.clusterWideSecrets: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders per-namespace Secret Roles and RoleBindings when secretNamespaces is set
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - apps
+        - media
+    asserts:
+      - hasDocuments:
+          count: 4
+      - isKind:
+          of: Role
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: garage-controller-secrets
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: apps
+        documentIndex: 0
+      - equal:
+          path: rules
+          value:
+            - apiGroups: [""]
+              resources: [secrets]
+              verbs: [create, delete, get]
+        documentIndex: 0
+      - isKind:
+          of: RoleBinding
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: garage-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: apps
+        documentIndex: 1
+      - equal:
+          path: roleRef
+          value:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: garage-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: subjects
+          value:
+            - kind: ServiceAccount
+              name: garage-controller
+              namespace: garage-operator
+        documentIndex: 1
+      - isKind:
+          of: Role
+        documentIndex: 2
+      - equal:
+          path: metadata.namespace
+          value: media
+        documentIndex: 2
+      - isKind:
+          of: RoleBinding
+        documentIndex: 3
+      - equal:
+          path: metadata.namespace
+          value: media
+        documentIndex: 3
+      - equal:
+          path: subjects[0].namespace
+          value: garage-operator
+        documentIndex: 3
+
+  - it: respects fullnameOverride and custom serviceAccount name for per-namespace Secret RBAC
+    set:
+      fullnameOverride: custom-controller
+      controller.serviceAccount.name: custom-sa
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - apps
+    asserts:
+      - hasDocuments:
+          count: 2
+      - equal:
+          path: metadata.name
+          value: custom-controller-secrets
+        documentIndex: 0
+      - equal:
+          path: roleRef.name
+          value: custom-controller-secrets
+        documentIndex: 1
+      - equal:
+          path: subjects[0].name
+          value: custom-sa
+        documentIndex: 1
+
+  - it: quotes YAML-sensitive namespace names in per-namespace Secret RBAC
+    set:
+      rbac.clusterWideSecrets: false
+      rbac.secretNamespaces:
+        - "null"
+        - "true"
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 0
+      - equal:
+          path: metadata.namespace
+          value: "null"
+        documentIndex: 1
+      - equal:
+          path: metadata.namespace
+          value: "true"
+        documentIndex: 2
+      - equal:
+          path: metadata.namespace
+          value: "true"
+        documentIndex: 3

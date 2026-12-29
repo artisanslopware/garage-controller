@@ -1,0 +1,118 @@
+crds:
+  install: true
+  keep: true
+
+rbac:
+  # Grant cluster-wide Secret access (get, create, delete) for GarageAccessKey credentials.
+  # Set to false to scope Secret access via rbac.secretNamespaces or bind per-namespace Roles externally.
+  clusterWideSecrets: true
+  # Namespaces to grant chart-managed Secret access (get, create, delete) when rbac.clusterWideSecrets is false.
+  # Leave empty when managing per-namespace Secret Roles externally.
+  secretNamespaces: []
+
+controller:
+  image:
+    repository: ghcr.io/artisanslopware/garage-controller
+    pullPolicy: IfNotPresent
+    tag: ""
+    # A SHA-256 digest takes precedence over the tag.
+    digest: ""
+  imagePullSecrets: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  logLevel: info
+  # Optional duration in whole hours, minutes, or seconds overriding the default 1h periodic reconciliation interval and capping blocked-state retries (default 5m), e.g. 15m, 1h30m, 30s.
+  reconcileInterval: ""
+  serviceAccount:
+    name: ""
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+  livenessProbe:
+    httpGet:
+      path: /healthz
+      port: http
+  readinessProbe:
+    httpGet:
+      path: /readyz
+      port: http
+  podSecurityContext: {}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+
+garage:
+  namespace: garage
+  # Use a stable pod-specific admin endpoint when the Garage service is not pinned to one node.
+  adminPodEndpoint: ""
+  adminEndpoint: http://garage-admin.garage.svc.cluster.local:3903
+  # Optional default S3 endpoint and region included in generated GarageAccessKey Secrets.
+  s3Endpoint: ""
+  s3Region: ""
+  containerName: garage
+  podSelector:
+    app.kubernetes.io/name: garage
+  tokenSecret:
+    name: garage-admin
+    key: GARAGE_ADMIN_TOKEN
+
+bootstrap:
+  createAdminToken: true
+  podAnnotations: {}
+  podLabels: {}
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+  podSecurityContext: {}
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # For a version-zero Garage cluster, set both fields to seed GarageLayout/cluster.
+  # layout:
+  #   zone: zone-a
+  #   capacity: "100Gi"
+
+metrics:
+  enabled: true
+  port: 8081
+  serviceMonitor:
+    enabled: false
+    namespace: ""
+    labels: {}
+    annotations: {}
+    interval: ""
+    scrapeTimeout: ""
+  networkPolicy:
+    enabled: false
+    # Standard networking.k8s.io/v1 NetworkPolicyPeer entries (namespaceSelector, podSelector, ipBlock) allowed to scrape metrics.
+    ingressFrom: []

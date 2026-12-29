@@ -1,0 +1,9 @@
+apiVersion: garage.artisanslopware.github.io/v1alpha1
+kind: GarageLayout
+metadata:
+  name: cluster
+spec:
+  zone: dc1
+  capacity: 100Gi
+  tags:
+    - storage

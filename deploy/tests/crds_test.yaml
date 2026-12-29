@@ -1,0 +1,61 @@
+suite: CRD lifecycle
+templates:
+  - templates/crds.yaml
+tests:
+  - it: renders all four retained definitions by default
+    asserts:
+      - hasDocuments:
+          count: 4
+      - exists:
+          path: metadata.annotations["controller-gen.kubebuilder.io/version"]
+      - equal:
+          path: metadata.labels["app.kubernetes.io/managed-by"]
+          value: Helm
+      - notExists:
+          path: metadata.annotations["helm.sh/hook"]
+      - isKind:
+          of: CustomResourceDefinition
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+      - equal:
+          path: spec.group
+          value: garage.artisanslopware.github.io
+  - it: allows explicit deletion on uninstall
+    set:
+      crds.keep: false
+    asserts:
+      - hasDocuments:
+          count: 4
+      - notExists:
+          path: metadata.annotations["helm.sh/resource-policy"]
+  - it: leaves externally managed definitions alone
+    set:
+      crds.install: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: manages garageaccesskeys
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garageaccesskeys.garage.artisanslopware.github.io
+  - it: manages garagebucketpermissions
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garagebucketpermissions.garage.artisanslopware.github.io
+  - it: manages garagebuckets
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garagebuckets.garage.artisanslopware.github.io
+  - it: manages garagelayouts
+    documentIndex: 3
+    asserts:
+      - equal:
+          path: metadata.name
+          value: garagelayouts.garage.artisanslopware.github.io

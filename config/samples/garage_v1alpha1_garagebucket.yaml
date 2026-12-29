@@ -1,0 +1,7 @@
+apiVersion: garage.artisanslopware.github.io/v1alpha1
+kind: GarageBucket
+metadata:
+  name: example-bucket
+spec:
+  globalAlias: example-bucket
+  # configMapName: example-bucket-config
