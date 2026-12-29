@@ -91,7 +91,7 @@ jobs:
         run: |
           make release-archive TAG="${TAG}" GOOS=linux GOARCH="${GOARCH}" RELEASE_DIR=release
       - name: Upload release archive
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-${{ matrix.goarch }}
           path: release/
@@ -99,7 +99,7 @@ jobs:
           overwrite: true
           retention-days: 1
       - name: Upload release binary
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: binary-${{ matrix.goarch }}
           path: dist/linux/${{ matrix.goarch }}/garage-controller
