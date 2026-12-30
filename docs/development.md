@@ -69,4 +69,4 @@ nix develop
 
 - Consult [docs/adrs/](adrs/) before changing CRDs, reconciliation logic, or Garage API boundaries.
 - Regenerate generated Go code and manifests with `make generate` and `make manifests` rather than editing them by hand (`make check-generated`, also run by `make lint`, verifies they match).
-- Pull requests run Go, shell, Docker build, and Helm checks. Pushing a release tag (`vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N`) on `main` runs the release workflow, end-to-end tests the packaged chart in `kind`, publishes the image and chart to GHCR, and creates the GitHub Release.
+- Pull requests selectively run Go, shell, Docker build, and Helm checks based on changed paths (`scripts/changed-paths.sh`), gated by the single `CI` aggregate check; pushes to `main` and manual runs execute all four suites unconditionally. Pushing an annotated release tag (`vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N`) on `main` runs the release workflow, end-to-end tests the packaged chart in `kind`, publishes and attests the image and chart in GHCR, and creates the GitHub Release.
