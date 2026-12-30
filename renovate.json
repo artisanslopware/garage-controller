@@ -3,10 +3,12 @@
   "extends": [
     "config:best-practices"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "timezone": "Europe/Copenhagen",
   "schedule": [
-    "after 8am and before 10am every day"
+    "after 8am and before 10am"
   ],
   "platformAutomerge": true,
   "automerge": true,
