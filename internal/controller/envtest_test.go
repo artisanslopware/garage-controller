@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -1071,11 +1072,13 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Real terminating ConfigMap (finalizer-held) reports ConfigMapUnavailable while independently deleting other obsolete ConfigMaps.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = "held-cm"
-	if err := c.Update(ctx, bucket); err != nil {
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
+			return err
+		}
+		bucket.Spec.ConfigMapName = "held-cm"
+		return c.Update(ctx, bucket)
+	}); err != nil {
 		t.Fatalf("set held-cm: %v", err)
 	}
 	eventually(t, 15*time.Second, func() error {
@@ -1084,26 +1087,35 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	var heldCM corev1.ConfigMap
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &heldCM); err != nil {
-		t.Fatal(err)
-	}
-	heldCM.Finalizers = append(heldCM.Finalizers, "example.org/hold")
-	if err := c.Update(ctx, &heldCM); err != nil {
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &heldCM); err != nil {
+			return err
+		}
+		if !slices.Contains(heldCM.Finalizers, "example.org/hold") {
+			heldCM.Finalizers = append(heldCM.Finalizers, "example.org/hold")
+		}
+		return c.Update(ctx, &heldCM)
+	}); err != nil {
 		t.Fatalf("add holding finalizer: %v", err)
 	}
 	t.Cleanup(func() {
-		var cm corev1.ConfigMap
-		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); err == nil {
+		_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var cm corev1.ConfigMap
+			if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); err != nil {
+				return client.IgnoreNotFound(err)
+			}
 			cm.Finalizers = nil
-			_ = c.Update(context.Background(), &cm)
-		}
+			return c.Update(context.Background(), &cm)
+		})
 	})
 
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = ""
-	if err := c.Update(ctx, bucket); err != nil {
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
+			return err
+		}
+		bucket.Spec.ConfigMapName = ""
+		return c.Update(ctx, bucket)
+	}); err != nil {
 		t.Fatalf("clear held-cm: %v", err)
 	}
 	eventually(t, 15*time.Second, func() error {
