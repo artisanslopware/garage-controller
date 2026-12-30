@@ -153,7 +153,7 @@ assert_suites() {
 
 	git checkout -q -B test-versions-mk "$base_sha"
 	sha=$(commit_file versions.mk 'KUBERNETES_VERSION := 1.37.0' versions-mk)
-	assert_suites "$base_sha" "$sha" true false false false false
+	assert_suites "$base_sha" "$sha" true false false false true
 
 	git checkout -q -B test-gofumpt-check "$base_sha"
 	sha=$(commit_file scripts/gofumpt-check.sh '#!/bin/sh' gofumpt-check)
