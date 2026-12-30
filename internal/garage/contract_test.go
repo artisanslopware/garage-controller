@@ -191,7 +191,7 @@ func startDockerGarageServer(t *testing.T, docker string) *localGarageServer {
 
 	version := strings.TrimSpace(os.Getenv("GARAGE_VERSION"))
 	if version == "" {
-		version = "2.5.0"
+		version = "2.6.0"
 	}
 	image := "dxflrs/garage:v" + version
 	ensureDockerImage(t, docker, image)
