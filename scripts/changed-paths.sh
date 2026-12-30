@@ -94,6 +94,13 @@ readonly -a docker_paths=(
 	.github/workflows/docker.yml
 )
 
+readonly -a kind_paths=(
+	scripts/test-e2e.sh
+	scripts/render-garage-fixture.sh
+	'testdata/garage/**'
+	.github/workflows/kind.yml
+)
+
 has_changes() {
 	if git diff --quiet "$base_sha...$head_sha" -- "$@"; then
 		printf '%s\n' false
@@ -108,6 +115,7 @@ go_changed=$(has_changes "${go_paths[@]}")
 shell_changed=$(has_changes "${shell_paths[@]}")
 helm_changed=$(has_changes "${helm_paths[@]}")
 docker_changed=$(has_changes "${docker_paths[@]}")
+kind_changed=$(has_changes "${kind_paths[@]}")
 
-printf 'go=%s\nshell=%s\nhelm=%s\ndocker=%s\n' \
-	"$go_changed" "$shell_changed" "$helm_changed" "$docker_changed"
+printf 'go=%s\nshell=%s\nhelm=%s\ndocker=%s\nkind=%s\n' \
+	"$go_changed" "$shell_changed" "$helm_changed" "$docker_changed" "$kind_changed"

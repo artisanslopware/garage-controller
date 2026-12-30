@@ -217,13 +217,67 @@ jobs:
             --source-ref "$GITHUB_REF"
 
   e2e:
-    name: Kind E2E
+    name: Test release chart in kind
     needs: [release-gate, publish-image]
     if: needs.release-gate.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: read
-    uses: ./.github/workflows/kind.yml
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Package release chart
+        run: |
+          chart_version=$(make -s helm-chart-version TAG="$TAG")
+          nix develop .#e2e-checks --command make helm-package TAG="$TAG" HELM_CHART_VERSION="$chart_version"
+          echo "E2E_CHART_PACKAGE=dist/helm/garage-controller-$chart_version.tgz" >> "$GITHUB_ENV"
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test release chart in kind
+        run: |
+          export E2E_RELEASE_IMAGE="ghcr.io/$GITHUB_REPOSITORY:$TAG"
+          docker pull "$E2E_RELEASE_IMAGE"
+          nix develop .#e2e-checks --command make test-e2e
+      - name: Upload packaged chart
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          overwrite: true
+          name: packaged-chart
+          path: ${{ env.E2E_CHART_PACKAGE }}
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload compatibility versions
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          overwrite: true
+          name: e2e-compatibility
+          path: dist/e2e/compatibility.env
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload end-to-end diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: e2e-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/e2e
+          if-no-files-found: ignore
+          retention-days: 1
 
   publish-chart:
     name: Publish chart

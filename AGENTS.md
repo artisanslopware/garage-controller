@@ -6,14 +6,19 @@ reconciliation—covering the single-node layout, buckets, access keys, and
 bucket key permissions. It is designed for zero manual intervention and
 minimal operational overhead.
 
-## Pre-release compatibility
+## Compatibility and breaking changes
 
-There are no released controller versions or chart installations to migrate.
-Prefer the simplest correct implementation. Freely rename, replace, or remove
-CRD fields, status formats, chart values, and defaults when that simplifies
-the current design. Update callers, generated files, tests, and docs together.
-Remove compatibility shims, fallback paths, and tests that exist solely for
-earlier iterations. Do not invent upgrade scenarios to justify extra code.
+Prefer the simplest correct implementation. Do not introduce compatibility
+shims, dual-read fallbacks, speculative migration paths, or tests that exist
+solely to preserve superseded designs.
+
+Do not break public contracts (CRD schemas, status formats, chart values, or
+defaults) casually—but treat breaking changes as a valid design option when the
+simplification outweighs the migration cost. Surface meaningful breaking
+changes before making them so they can be scheduled for an appropriate release
+(`v0.x` or a major version). Once a breaking change is chosen, make the cut
+cleanly: update callers, generated files, tests, and docs together, and remove
+the old path.
 
 A first install may target a populated single-node Garage installation. Protect
 existing data, layout, credentials, and permissions. Preserve safe retries
@@ -81,8 +86,9 @@ Do not hand-edit generated files. Regenerate them with `make generate` or
 `make manifests` and keep the generated output with the source change. The
 chart is validated and packaged by the release workflow with Helm.
 
-Pull request CI selectively activates Go, shell, Helm, and Docker suites through
-`scripts/changed-paths.sh` (tested in `test/scripts/changed-paths.bats`).
+Pull request CI selectively activates Go, shell, Helm, Docker, and kind E2E
+suites through `scripts/changed-paths.sh` (tested in
+`test/scripts/changed-paths.bats`).
 Whenever adding or moving build inputs, test fixtures, workflows, or top-level
 source directories, keep the path arrays in `scripts/changed-paths.sh` and their
 tests up to date.
