@@ -1,0 +1,73 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices"
+  ],
+  "dependencyDashboard": true,
+  "timezone": "Europe/Copenhagen",
+  "schedule": [
+    "after 8am and before 10am every day"
+  ],
+  "platformAutomerge": true,
+  "automerge": true,
+  "automergeType": "pr",
+  "labels": [
+    "dependencies"
+  ],
+  "enabledManagers": [
+    "dockerfile",
+    "github-actions",
+    "gomod",
+    "nix"
+  ],
+  "nix": {
+    "enabled": true
+  },
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "packageRules": [
+    {
+      "description": "Never automerge major updates",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Wait 21 days before opening GitHub Actions update PRs",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "minimumReleaseAge": "21 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Wait 14 days before opening Go module update PRs",
+      "matchManagers": [
+        "gomod"
+      ],
+      "minimumReleaseAge": "14 days",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Update rolling base image digests and Nix flake.lock weekly so digests do not churn daily",
+      "matchManagers": [
+        "dockerfile",
+        "nix"
+      ],
+      "schedule": [
+        "after 8am and before 10am on monday"
+      ]
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true,
+    "schedule": [
+      "after 8am and before 10am on monday"
+    ]
+  }
+}
