@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -195,6 +196,21 @@ func startEnvtestControllerWithConfig(t *testing.T, cfg *rest.Config, api Garage
 			t.Error("timed out waiting for controller shutdown")
 		}
 	})
+}
+
+func updateWithRetry[T client.Object](t *testing.T, c client.Client, obj T, mutate func(T)) {
+	t.Helper()
+	ctx := t.Context()
+	key := client.ObjectKeyFromObject(obj)
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if err := c.Get(ctx, key, obj); err != nil {
+			return err
+		}
+		mutate(obj)
+		return c.Update(ctx, obj)
+	}); err != nil {
+		t.Fatalf("update %T %s: %v", obj, key, err)
+	}
 }
 
 func eventually(t *testing.T, timeout time.Duration, check func() error) {
@@ -589,14 +605,10 @@ func TestEnvtestAccessKeyBucketAndPermissionLifecycle(t *testing.T) {
 	})
 
 	// In-place globalAlias rename preserves bucketID, updates Garage aliases, and updates the owned ConfigMap.
-	var renameBucket v1alpha1.GarageBucket
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), &renameBucket); err != nil {
-		t.Fatal(err)
-	}
-	renameBucket.Spec.GlobalAlias = "envtest-media-renamed"
-	if err := c.Update(ctx, &renameBucket); err != nil {
-		t.Fatalf("rename GarageBucket globalAlias: %v", err)
-	}
+	renameBucket := v1alpha1.GarageBucket{ObjectMeta: metav1.ObjectMeta{Name: bucket.Name, Namespace: bucket.Namespace}}
+	updateWithRetry(t, c, &renameBucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.GlobalAlias = "envtest-media-renamed"
+	})
 	wantRenameGen := renameBucket.Generation
 	eventually(t, 15*time.Second, func() error {
 		var current v1alpha1.GarageBucket
@@ -630,14 +642,10 @@ func TestEnvtestAccessKeyBucketAndPermissionLifecycle(t *testing.T) {
 	}
 
 	// Clearing configMapName must delete the owned ConfigMap.
-	var latestBucket v1alpha1.GarageBucket
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), &latestBucket); err != nil {
-		t.Fatal(err)
-	}
-	latestBucket.Spec.ConfigMapName = ""
-	if err := c.Update(ctx, &latestBucket); err != nil {
-		t.Fatalf("clear configMapName: %v", err)
-	}
+	latestBucket := v1alpha1.GarageBucket{ObjectMeta: metav1.ObjectMeta{Name: bucket.Name, Namespace: bucket.Namespace}}
+	updateWithRetry(t, c, &latestBucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = ""
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "media-config"}, &cm); !apierrors.IsNotFound(err) {
@@ -796,14 +804,10 @@ func TestEnvtestLayoutLifecycle(t *testing.T) {
 		return nil
 	})
 
-	if err := c.Get(ctx, client.ObjectKeyFromObject(layout), layout); err != nil {
-		t.Fatal(err)
-	}
-	layout.Spec.Zone = "dc2"
-	layout.Spec.Tags = []string{"nvme"}
-	if err := c.Update(ctx, layout); err != nil {
-		t.Fatalf("update GarageLayout: %v", err)
-	}
+	updateWithRetry(t, c, layout, func(l *v1alpha1.GarageLayout) {
+		l.Spec.Zone = "dc2"
+		l.Spec.Tags = []string{"nvme"}
+	})
 	wantGen := layout.Generation
 
 	eventually(t, 15*time.Second, func() error {
@@ -973,15 +977,11 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Immutable ConfigMap must recover from label-only drift against the real API server.
-	var immCM corev1.ConfigMap
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "immutable-cm"}, &immCM); err != nil {
-		t.Fatal(err)
-	}
-	immCM.Immutable = ptr.To(true)
-	delete(immCM.Labels, bucketConfigMapManagedByLabel)
-	if err := c.Update(ctx, &immCM); err != nil {
-		t.Fatalf("make ConfigMap immutable and strip label: %v", err)
-	}
+	immCM := corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "immutable-cm", Namespace: ns}}
+	updateWithRetry(t, c, &immCM, func(cm *corev1.ConfigMap) {
+		cm.Immutable = ptr.To(true)
+		delete(cm.Labels, bucketConfigMapManagedByLabel)
+	})
 	eventually(t, 15*time.Second, func() error {
 		var current corev1.ConfigMap
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "immutable-cm"}, &current); err != nil {
@@ -1001,13 +1001,9 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Clear configMapName and verify delayed ConfigMap creation is rediscovered and deleted via the indexed cache.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = ""
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("clear configMapName: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = ""
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "immutable-cm"}, &cm); !apierrors.IsNotFound(err) {
@@ -1071,41 +1067,34 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Real terminating ConfigMap (finalizer-held) reports ConfigMapUnavailable while independently deleting other obsolete ConfigMaps.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = "held-cm"
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("set held-cm: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = "held-cm"
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		return c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm)
 	})
 
-	var heldCM corev1.ConfigMap
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &heldCM); err != nil {
-		t.Fatal(err)
-	}
-	heldCM.Finalizers = append(heldCM.Finalizers, "example.org/hold")
-	if err := c.Update(ctx, &heldCM); err != nil {
-		t.Fatalf("add holding finalizer: %v", err)
-	}
-	t.Cleanup(func() {
-		var cm corev1.ConfigMap
-		if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); err == nil {
-			cm.Finalizers = nil
-			_ = c.Update(context.Background(), &cm)
+	heldCM := corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "held-cm", Namespace: ns}}
+	updateWithRetry(t, c, &heldCM, func(cm *corev1.ConfigMap) {
+		if !slices.Contains(cm.Finalizers, "example.org/hold") {
+			cm.Finalizers = append(cm.Finalizers, "example.org/hold")
 		}
 	})
+	t.Cleanup(func() {
+		_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			var cm corev1.ConfigMap
+			if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); err != nil {
+				return client.IgnoreNotFound(err)
+			}
+			cm.Finalizers = nil
+			return c.Update(context.Background(), &cm)
+		})
+	})
 
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = ""
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("clear held-cm: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = ""
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); err != nil {
@@ -1155,13 +1144,9 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Releasing held-cm allows final convergence back to Ready=True.
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &heldCM); err != nil {
-		t.Fatal(err)
-	}
-	heldCM.Finalizers = nil
-	if err := c.Update(ctx, &heldCM); err != nil {
-		t.Fatalf("release holding finalizer: %v", err)
-	}
+	updateWithRetry(t, c, &heldCM, func(cm *corev1.ConfigMap) {
+		cm.Finalizers = nil
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "held-cm"}, &cm); !apierrors.IsNotFound(err) {
@@ -1178,13 +1163,9 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Resolving a ConfigMapConflict by freeing the ConfigMap name must promptly unblock a waiting bucket.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = "shared-config"
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("claim shared-config on bucket A: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = "shared-config"
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cm corev1.ConfigMap
 		return c.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shared-config"}, &cm)
@@ -1216,13 +1197,9 @@ func TestEnvtestBucketConfigMapEdgeCases(t *testing.T) {
 	})
 
 	// Bucket A renames away from shared-config, freeing the name for bucket B.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.ConfigMapName = "bucket-a-config"
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("rename bucket A configMapName: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.ConfigMapName = "bucket-a-config"
+	})
 
 	eventually(t, 15*time.Second, func() error {
 		var b v1alpha1.GarageBucket
@@ -1514,13 +1491,9 @@ func TestEnvtestBucketLifecycleRulesAdmissionAndRetainCleanup(t *testing.T) {
 	})
 
 	// Omitting spec.lifecycleRules after managing rules must clear them and release the lifecycle finalizer.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.LifecycleRules = nil
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("omit lifecycleRules: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.LifecycleRules = nil
+	})
 	eventually(t, 15*time.Second, func() error {
 		var current v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), &current); err != nil {
@@ -1543,18 +1516,14 @@ func TestEnvtestBucketLifecycleRulesAdmissionAndRetainCleanup(t *testing.T) {
 	})
 
 	// Re-apply lifecycleRules with matchAll: true and delete the Retain bucket: managed rules must be cleared while retaining the bucket itself.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.LifecycleRules = &[]v1alpha1.GarageBucketLifecycleRule{{
-		ID:         "expire-again",
-		Enabled:    true,
-		Filter:     v1alpha1.GarageBucketLifecycleFilter{MatchAll: true},
-		Expiration: &v1alpha1.GarageBucketLifecycleExpiration{Days: ptr.To(int32(7))},
-	}}
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("re-apply lifecycleRules: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.LifecycleRules = &[]v1alpha1.GarageBucketLifecycleRule{{
+			ID:         "expire-again",
+			Enabled:    true,
+			Filter:     v1alpha1.GarageBucketLifecycleFilter{MatchAll: true},
+			Expiration: &v1alpha1.GarageBucketLifecycleExpiration{Days: ptr.To(int32(7))},
+		}}
+	})
 	eventually(t, 15*time.Second, func() error {
 		var current v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), &current); err != nil {
@@ -1576,13 +1545,9 @@ func TestEnvtestBucketLifecycleRulesAdmissionAndRetainCleanup(t *testing.T) {
 	// Hold the CR alive with a third-party finalizer during Retain deletion to verify
 	// status.ownedLifecycle is cleared before the controller releases its lifecycle finalizer.
 	const thirdPartyFinalizer = "third-party.example/hold"
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	controllerutil.AddFinalizer(bucket, thirdPartyFinalizer)
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("add third-party finalizer: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		controllerutil.AddFinalizer(b, thirdPartyFinalizer)
+	})
 	if err := c.Delete(ctx, bucket); err != nil {
 		t.Fatalf("delete Retain bucket: %v", err)
 	}
@@ -1596,13 +1561,9 @@ func TestEnvtestBucketLifecycleRulesAdmissionAndRetainCleanup(t *testing.T) {
 		}
 		return nil
 	})
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	controllerutil.RemoveFinalizer(bucket, thirdPartyFinalizer)
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatalf("remove third-party finalizer: %v", err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		controllerutil.RemoveFinalizer(b, thirdPartyFinalizer)
+	})
 	if err := deleteAndWait(ctx, c, bucket, 15*time.Second); err != nil {
 		t.Fatalf("wait for Retain bucket deletion: %v", err)
 	}
@@ -1819,13 +1780,9 @@ func TestEnvtestGarageBucketAdoption(t *testing.T) {
 	})
 
 	// Enabling adopt binds bucketA to seedBucket.ID and owns only shared-media.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucketA), bucketA); err != nil {
-		t.Fatal(err)
-	}
-	bucketA.Spec.Adopt = true
-	if err := c.Update(ctx, bucketA); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, bucketA, func(b *v1alpha1.GarageBucket) {
+		b.Spec.Adopt = true
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucketA), &cur); err != nil {
@@ -1891,13 +1848,9 @@ func TestEnvtestGarageBucketAdoption(t *testing.T) {
 	})
 
 	// Clearing adopt on bucketA must never relinquish ownership.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucketA), bucketA); err != nil {
-		t.Fatal(err)
-	}
-	bucketA.Spec.Adopt = false
-	if err := c.Update(ctx, bucketA); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, bucketA, func(b *v1alpha1.GarageBucket) {
+		b.Spec.Adopt = false
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucketA), &cur); err != nil {
@@ -1935,14 +1888,10 @@ func TestEnvtestGarageBucketAdoption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucketB), bucketB); err != nil {
-		t.Fatal(err)
-	}
 	maxObjects := int64(10)
-	bucketB.Spec.Quotas = &v1alpha1.GarageBucketQuotas{MaxObjects: &maxObjects}
-	if err := c.Update(ctx, bucketB); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, bucketB, func(b *v1alpha1.GarageBucket) {
+		b.Spec.Quotas = &v1alpha1.GarageBucketQuotas{MaxObjects: &maxObjects}
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucketB), &cur); err != nil {
@@ -2050,18 +1999,14 @@ func TestEnvtestGarageBucketAdoptionOrphanedLifecycleFinalizer(t *testing.T) {
 	}
 
 	// Declaring lifecycleRules now must refuse to overwrite the pre-existing external rule.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), bucket); err != nil {
-		t.Fatal(err)
-	}
-	bucket.Spec.LifecycleRules = &[]v1alpha1.GarageBucketLifecycleRule{{
-		ID:         "managed",
-		Enabled:    true,
-		Filter:     v1alpha1.GarageBucketLifecycleFilter{MatchAll: true},
-		Expiration: &v1alpha1.GarageBucketLifecycleExpiration{Days: ptr.To(int32(7))},
-	}}
-	if err := c.Update(ctx, bucket); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, bucket, func(b *v1alpha1.GarageBucket) {
+		b.Spec.LifecycleRules = &[]v1alpha1.GarageBucketLifecycleRule{{
+			ID:         "managed",
+			Enabled:    true,
+			Filter:     v1alpha1.GarageBucketLifecycleFilter{MatchAll: true},
+			Expiration: &v1alpha1.GarageBucketLifecycleExpiration{Days: ptr.To(int32(7))},
+		}}
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(bucket), &cur); err != nil {
@@ -2163,13 +2108,9 @@ func TestEnvtestGarageBucketAdoptionClaimReleaseWakesPeer(t *testing.T) {
 	})
 
 	// 3. A disables adoption and clears its claim; Garage recovers.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(bucketA), bucketA); err != nil {
-		t.Fatal(err)
-	}
-	bucketA.Spec.Adopt = false
-	if err := c.Update(ctx, bucketA); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, bucketA, func(b *v1alpha1.GarageBucket) {
+		b.Spec.Adopt = false
+	})
 	flakyGarage.failing.Store(false)
 
 	// 4. B must be woken by A's claim-release update and adopt seedBucket promptly without waiting 1h.
@@ -2236,13 +2177,9 @@ func TestEnvtestGarageBucketAdoptionRenameReleaseWakesPeer(t *testing.T) {
 	})
 
 	// Owner renames away from shared-rename; waiting must wake promptly and create its own bucket.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(owner), owner); err != nil {
-		t.Fatal(err)
-	}
-	owner.Spec.GlobalAlias = "moved-rename"
-	if err := c.Update(ctx, owner); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, owner, func(b *v1alpha1.GarageBucket) {
+		b.Spec.GlobalAlias = "moved-rename"
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucket
 		if err := c.Get(ctx, client.ObjectKeyFromObject(waiting), &cur); err != nil {
@@ -2588,13 +2525,9 @@ func TestEnvtestGarageBucketPermissionOwnershipReleaseWakesPeer(t *testing.T) {
 	}
 
 	// Revoking Write on owner must wake waiting-revoke immediately via status update watch.
-	if err := c.Get(ctx, client.ObjectKeyFromObject(owner), owner); err != nil {
-		t.Fatal(err)
-	}
-	owner.Spec.Permissions.Write = false
-	if err := c.Update(ctx, owner); err != nil {
-		t.Fatal(err)
-	}
+	updateWithRetry(t, c, owner, func(p *v1alpha1.GarageBucketPermission) {
+		p.Spec.Permissions.Write = false
+	})
 	eventually(t, 15*time.Second, func() error {
 		var cur v1alpha1.GarageBucketPermission
 		if err := c.Get(ctx, client.ObjectKeyFromObject(waitingRevoke), &cur); err != nil {
