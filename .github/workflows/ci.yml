@@ -15,18 +15,92 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.detect.outputs.go }}
+      shell: ${{ steps.detect.outputs.shell }}
+      helm: ${{ steps.detect.outputs.helm }}
+      docker: ${{ steps.detect.outputs.docker }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        name: Check out code
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changed suites
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != pull_request ]]; then
+            printf 'go=true\nshell=true\nhelm=true\ndocker=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          scripts/changed-paths.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   go:
     name: Go
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     uses: ./.github/workflows/go.yml
 
   shell:
     name: Shell
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
     uses: ./.github/workflows/shell.yml
 
   helm:
     name: Helm
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
     uses: ./.github/workflows/helm.yml
 
   docker:
     name: Docker
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     uses: ./.github/workflows/docker.yml
+
+  ci-pass:
+    name: CI
+    needs: [changes, go, shell, helm, docker]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      GO_EXPECTED: ${{ needs.changes.outputs.go }}
+      GO_RESULT: ${{ needs.go.result }}
+      SHELL_EXPECTED: ${{ needs.changes.outputs.shell }}
+      SHELL_RESULT: ${{ needs.shell.result }}
+      HELM_EXPECTED: ${{ needs.changes.outputs.helm }}
+      HELM_RESULT: ${{ needs.helm.result }}
+      DOCKER_EXPECTED: ${{ needs.changes.outputs.docker }}
+      DOCKER_RESULT: ${{ needs.docker.result }}
+    steps:
+      - name: Verify required checks
+        run: |
+          set -euo pipefail
+          [[ "$CHANGES_RESULT" == success ]] || { echo "changes job failed ($CHANGES_RESULT)" >&2; exit 1; }
+          check_suite() {
+            local name=$1 expected=$2 result=$3
+            case "$expected/$result" in
+              true/success|false/skipped) return 0 ;;
+              *)
+                echo "$name: expected=$expected, result=$result" >&2
+                exit 1
+                ;;
+            esac
+          }
+          check_suite go "$GO_EXPECTED" "$GO_RESULT"
+          check_suite shell "$SHELL_EXPECTED" "$SHELL_RESULT"
+          check_suite helm "$HELM_EXPECTED" "$HELM_RESULT"
+          check_suite docker "$DOCKER_EXPECTED" "$DOCKER_RESULT"

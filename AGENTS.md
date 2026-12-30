@@ -81,6 +81,12 @@ Do not hand-edit generated files. Regenerate them with `make generate` or
 `make manifests` and keep the generated output with the source change. The
 chart is validated and packaged by the release workflow with Helm.
 
+Pull request CI selectively activates Go, shell, Helm, and Docker suites through
+`scripts/changed-paths.sh` (tested in `test/scripts/changed-paths.bats`).
+Whenever adding or moving build inputs, test fixtures, workflows, or top-level
+source directories, keep the path arrays in `scripts/changed-paths.sh` and their
+tests up to date.
+
 ### Worktrees
 
 - Create project-specific worktrees under `.agents/worktrees/` relative to the repository root so the convention is shared across coding agents.
