@@ -574,17 +574,18 @@ cluster_created=true
 	--wait "${E2E_TIMEOUT_SECONDS}s"
 export KUBECONFIG="$kubeconfig"
 
+node_arch=$("$KUBECTL" --kubeconfig="$kubeconfig" get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')
+case "$node_arch" in
+	amd64|arm64) ;;
+	*) error "unsupported kind node architecture: $node_arch" ;;
+esac
+
 if [ -n "$chart_package" ]; then
 	image=$E2E_RELEASE_IMAGE
 else
 	case "$E2E_IMAGE" in
 		?*:?*) ;;
 		*) error "E2E_IMAGE must include a tag" ;;
-	esac
-	node_arch=$("$KUBECTL" --kubeconfig="$kubeconfig" get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')
-	case "$node_arch" in
-		amd64|arm64) ;;
-		*) error "unsupported kind node architecture: $node_arch" ;;
 	esac
 
 	echo "test-e2e: building and loading $E2E_IMAGE for $node_arch"
@@ -598,7 +599,10 @@ else
 	[ -f "$chart_package" ] || error "Helm package was not created"
 	image=$E2E_IMAGE
 fi
-"$KIND" load docker-image "$image" --name "$cluster_name"
+# Export a single-platform archive so containerd-backed Docker image stores do not
+# include unpulled sibling platform or attestation digests when loading into kind.
+docker save --platform "linux/$node_arch" "$image" -o "$work_dir/image.tar"
+"$KIND" load image-archive "$work_dir/image.tar" --name "$cluster_name"
 
 echo "test-e2e: deploying Garage v$GARAGE_VERSION"
 ./scripts/render-garage-fixture.sh testdata/garage/single-node.yaml "$GARAGE_VERSION" |
