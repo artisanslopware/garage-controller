@@ -837,6 +837,131 @@ func TestEnvtestLayoutLifecycle(t *testing.T) {
 	}
 }
 
+func TestEnvtestGarageLayoutAdoption(t *testing.T) {
+	c := newEnvtestClient(t)
+	ctx := t.Context()
+
+	fakeGarage := newEnvtestGarage()
+	initialCapacity := uint64(1024 * 1024 * 1024)
+	fakeGarage.layout.Version = 1
+	fakeGarage.layout.Roles = []garage.LayoutRole{
+		{ID: envtestNodeID, Zone: "dc1", Tags: []string{"ssd"}, Capacity: &initialCapacity},
+	}
+
+	layout := &v1alpha1.GarageLayout{
+		ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
+		Spec: v1alpha1.GarageLayoutSpec{
+			Zone:     "dc2",
+			Capacity: ptr.To(resource.MustParse("2Gi")),
+			Tags:     []string{"nvme"},
+		},
+	}
+	if err := c.Create(ctx, layout); err != nil {
+		t.Fatalf("create GarageLayout: %v", err)
+	}
+
+	startEnvtestController(t, fakeGarage, AccessKeyDefaults{})
+	registerCleanup(t, c, layout)
+
+	// Without adopt: true, the pre-existing role reports OwnershipConflict and stays untouched.
+	eventually(t, 15*time.Second, func() error {
+		var current v1alpha1.GarageLayout
+		if err := c.Get(ctx, client.ObjectKeyFromObject(layout), &current); err != nil {
+			return err
+		}
+		cond := meta.FindStatusCondition(current.Status.Conditions, "Ready")
+		if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "OwnershipConflict" {
+			return fmt.Errorf("waiting for OwnershipConflict, got %+v", current.Status.Conditions)
+		}
+		if current.Status.Owned || current.Status.NodeID != "" {
+			return fmt.Errorf("unexpected ownership before adopt: %+v", current.Status)
+		}
+		return nil
+	})
+
+	// Enabling adopt: true adopts ownership and reconciles the declared spec to v2.
+	updateWithRetry(t, c, layout, func(l *v1alpha1.GarageLayout) {
+		l.Spec.Adopt = true
+	})
+	wantGen := layout.Generation
+
+	eventually(t, 15*time.Second, func() error {
+		var current v1alpha1.GarageLayout
+		if err := c.Get(ctx, client.ObjectKeyFromObject(layout), &current); err != nil {
+			return err
+		}
+		if !meta.IsStatusConditionTrue(current.Status.Conditions, "Ready") {
+			return fmt.Errorf("GarageLayout not ready after adopt: %+v", current.Status.Conditions)
+		}
+		if !current.Status.Owned || current.Status.NodeID != envtestNodeID || current.Status.ObservedGeneration != wantGen || current.Status.Version == nil || *current.Status.Version != 2 {
+			return fmt.Errorf("unexpected layout status after adopt: %+v", current.Status)
+		}
+		return nil
+	})
+
+	storedLayout, err := fakeGarage.GetClusterLayout(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedLayout.Version != 2 || len(storedLayout.Roles) != 1 || storedLayout.Roles[0].Zone != "dc2" {
+		t.Fatalf("unexpected Garage layout after adopt: %+v", storedLayout)
+	}
+
+	// Clearing adopt retains ownership and allows subsequent updates.
+	updateWithRetry(t, c, layout, func(l *v1alpha1.GarageLayout) {
+		l.Spec.Adopt = false
+		l.Spec.Zone = "dc3"
+	})
+	wantGen = layout.Generation
+
+	eventually(t, 15*time.Second, func() error {
+		var current v1alpha1.GarageLayout
+		if err := c.Get(ctx, client.ObjectKeyFromObject(layout), &current); err != nil {
+			return err
+		}
+		if !meta.IsStatusConditionTrue(current.Status.Conditions, "Ready") {
+			return fmt.Errorf("GarageLayout not ready after clearing adopt: %+v", current.Status.Conditions)
+		}
+		if !current.Status.Owned || current.Status.ObservedGeneration != wantGen || current.Status.Version == nil || *current.Status.Version != 3 {
+			return fmt.Errorf("unexpected layout status after clearing adopt: %+v", current.Status)
+		}
+		return nil
+	})
+
+	// Deleting retains the committed layout, and recreating with adopt: true re-adopts it without mutation.
+	if err := deleteAndWait(ctx, c, layout, 15*time.Second); err != nil {
+		t.Fatalf("delete GarageLayout: %v", err)
+	}
+
+	recreated := &v1alpha1.GarageLayout{
+		ObjectMeta: metav1.ObjectMeta{Name: "cluster"},
+		Spec: v1alpha1.GarageLayoutSpec{
+			Zone:     "dc3",
+			Capacity: ptr.To(resource.MustParse("2Gi")),
+			Tags:     []string{"nvme"},
+			Adopt:    true,
+		},
+	}
+	if err := c.Create(ctx, recreated); err != nil {
+		t.Fatalf("recreate GarageLayout: %v", err)
+	}
+	registerCleanup(t, c, recreated)
+
+	eventually(t, 15*time.Second, func() error {
+		var current v1alpha1.GarageLayout
+		if err := c.Get(ctx, client.ObjectKeyFromObject(recreated), &current); err != nil {
+			return err
+		}
+		if !meta.IsStatusConditionTrue(current.Status.Conditions, "Ready") {
+			return fmt.Errorf("recreated GarageLayout not ready: %+v", current.Status.Conditions)
+		}
+		if !current.Status.Owned || current.Status.NodeID != envtestNodeID || current.Status.Version == nil || *current.Status.Version != 3 {
+			return fmt.Errorf("unexpected recreated layout status: %+v", current.Status)
+		}
+		return nil
+	})
+}
+
 func TestEnvtestActivationReplaysPreexistingResources(t *testing.T) {
 	c := newEnvtestClient(t)
 	ns := createTestNamespace(t, c, "replay")

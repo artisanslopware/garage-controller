@@ -106,7 +106,7 @@ Helm manages the four CRDs and retains them and their custom resources on uninst
 | Garage infrastructure | Externally operated; deployment, scaling, upgrades, draining, and node replacement are out of scope |
 | Controller | One replica; horizontal controller scaling and leader election are out of scope |
 | Trust model | One administrative trust domain; namespaces keep resource references local without tenant isolation |
-| Resource ownership | Controller-created resources by default; pre-existing resources are protected and conflicts are reported, with opt-in adoption available only for `GarageBucket` (`spec.adopt: true`) |
+| Resource ownership | Controller-created resources by default; pre-existing resources are protected and conflicts are reported, with opt-in adoption available for `GarageBucket` and `GarageLayout` (`spec.adopt: true`) |
 | Recovery | Automatic convergence after transient failures and interruptions |
 
 ## Documentation

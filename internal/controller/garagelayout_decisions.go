@@ -38,6 +38,7 @@ type layoutSpecActionKind int
 
 const (
 	layoutSpecActionReportCondition layoutSpecActionKind = iota
+	layoutSpecActionAdopt
 	layoutSpecActionClearRejectionAndReady
 	layoutSpecActionReleaseFinalizer
 	layoutSpecActionSuppressRejection
@@ -107,6 +108,9 @@ func decideLayoutSpec(state layoutSpecState, node garage.Node, observed garage.C
 	currentRole, present := observed.Role(node.ID)
 	owned := state.Owned && state.NodeID == node.ID
 	if present && !owned {
+		if state.Spec.Adopt && state.NodeID == "" {
+			return layoutSpecDecision{kind: layoutSpecActionAdopt}, nil
+		}
 		return layoutSpecDecision{
 			kind:            layoutSpecActionReportCondition,
 			conditionStatus: metav1.ConditionFalse,

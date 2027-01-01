@@ -25,8 +25,9 @@ instance of those types across all namespaces.
 Custom resource `status` stores durable ownership bindings (`bucketID`,
 `accessKeyID`, `owned`, `ownedLifecycle`). Reapplying manifests from Git into a
 fresh cluster without `status` treats pre-existing Garage resources as unowned
-and reports conflicts (for `GarageBucket`, opt-in adoption is available via
-`spec.adopt: true`).
+and reports conflicts (for `GarageBucket` and `GarageLayout`, opt-in adoption is
+available via `spec.adopt: true`; adopting a `GarageLayout` reconciles the
+existing node role to the declared spec).
 
 For externally managed CRDs, install the definitions separately and set
 `crds.install=false` on the controller release. Use the same chart version for

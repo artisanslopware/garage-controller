@@ -24,6 +24,7 @@ func TestGarageLayoutJSONRoundTrip(t *testing.T) {
 			Zone:     "dc1",
 			Capacity: &capacity,
 			Tags:     []string{"storage", "fast"},
+			Adopt:    true,
 		},
 		Status: GarageLayoutStatus{
 			Version: &version,
@@ -75,4 +76,13 @@ func TestGarageLayoutCELValidation(t *testing.T) {
 
 	assertCELAllowed(t, validateCEL(validator, structural, newLayout("cluster"), nil))
 	assertCELRejected(t, validateCEL(validator, structural, newLayout("other"), nil), "GarageLayout must be named cluster")
+
+	oldObj := newLayout("cluster")
+	adoptEnabled := newLayout("cluster")
+	adoptEnabled["spec"].(map[string]any)["adopt"] = true
+	assertCELAllowed(t, validateCEL(validator, structural, adoptEnabled, oldObj))
+
+	adoptDisabled := newLayout("cluster")
+	adoptDisabled["spec"].(map[string]any)["adopt"] = false
+	assertCELAllowed(t, validateCEL(validator, structural, adoptDisabled, adoptEnabled))
 }

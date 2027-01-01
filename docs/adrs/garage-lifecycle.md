@@ -17,9 +17,11 @@ election, multi-node operation, and Garage workload lifecycle (deployment,
 scaling, upgrades, draining, and node replacement) from scope.
 
 Validate single-node topology and node identity during bootstrap and layout
-reconciliation, including interrupted-operation recovery: initialize an
-uninitialized single-node layout, leave an existing single-node layout
-untouched, and reject multi-node installations. Keep bucket, key, and
+reconciliation, including interrupted-operation recovery: bootstrap initializes
+an uninitialized single-node layout, leaves an existing single-node layout
+untouched, and rejects multi-node installations, while steady-state
+reconciliation leaves an existing unowned layout untouched unless explicitly
+adopted via `spec.adopt: true`. Keep bucket, key, and
 permission reconcilers free of topology checks and avoid periodic
 cluster-wide topology polling; rely on the installer to target a supported
 installation and on ownership boundaries to protect pre-existing Garage state.

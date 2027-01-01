@@ -1160,6 +1160,7 @@ func TestDecideLayoutSpec(t *testing.T) {
 	cap100 := mustQuantity("100Gi")
 	cap200 := mustQuantity("200Gi")
 	spec100 := v1alpha1.GarageLayoutSpec{Zone: "dc1", Capacity: &cap100, Tags: []string{"storage"}}
+	spec100Adopt := v1alpha1.GarageLayoutSpec{Zone: "dc1", Capacity: &cap100, Tags: []string{"storage"}, Adopt: true}
 	spec200 := v1alpha1.GarageLayoutSpec{Zone: "dc1", Capacity: &cap200, Tags: []string{"storage"}}
 	role100 := garage.LayoutRole{ID: node.ID, Zone: "dc1", Tags: []string{"storage"}, Capacity: uint64PtrForControllerTests(107374182400)}
 	assignment200 := v1alpha1.GarageLayoutAssignment{ID: node.ID, Zone: "dc1", Tags: []string{"storage"}, Capacity: 214748364800}
@@ -1204,6 +1205,46 @@ func TestDecideLayoutSpec(t *testing.T) {
 			observed:   observedV1,
 			wantKind:   layoutSpecActionReportCondition,
 			wantReason: "OwnershipConflict",
+		},
+		{
+			name:       "unbound existing role without adopt reports OwnershipConflict",
+			state:      layoutSpecState{Generation: 1, Spec: spec100, Owned: false},
+			observed:   observedV1,
+			wantKind:   layoutSpecActionReportCondition,
+			wantReason: "OwnershipConflict",
+		},
+		{
+			name:     "unbound existing role with adopt adopts",
+			state:    layoutSpecState{Generation: 1, Spec: spec100Adopt, Owned: false},
+			observed: observedV1,
+			wantKind: layoutSpecActionAdopt,
+		},
+		{
+			name:       "pinned unowned existing role with adopt reports OwnershipConflict",
+			state:      layoutSpecState{Generation: 1, Spec: spec100Adopt, NodeID: node.ID, Owned: false},
+			observed:   observedV1,
+			wantKind:   layoutSpecActionReportCondition,
+			wantReason: "OwnershipConflict",
+		},
+		{
+			name:       "unbound adopt with foreign staging reports LayoutConflict",
+			state:      layoutSpecState{Generation: 1, Spec: spec100Adopt, Owned: false},
+			observed:   garage.ClusterLayout{Version: 1, Roles: []garage.LayoutRole{role100}, StagedRoleChanges: []garage.LayoutRoleChange{{ID: node.ID, Remove: true}}},
+			wantKind:   layoutSpecActionReportCondition,
+			wantReason: "LayoutConflict",
+		},
+		{
+			name:       "unbound adopt with invalid spec reports InvalidLayoutSpec",
+			state:      layoutSpecState{Generation: 1, Spec: v1alpha1.GarageLayoutSpec{Zone: "", Adopt: true}, Owned: false},
+			observed:   observedV1,
+			wantKind:   layoutSpecActionReportCondition,
+			wantReason: "InvalidLayoutSpec",
+		},
+		{
+			name:     "unbound adopt without existing role prepares stage",
+			state:    layoutSpecState{Generation: 1, Spec: spec100Adopt, Owned: false},
+			observed: garage.ClusterLayout{Version: 1},
+			wantKind: layoutSpecActionPrepareStage,
 		},
 		{
 			name:     "converged with stale rejection clears rejection",
@@ -1317,3 +1358,251 @@ func TestDecideLayoutSpec(t *testing.T) {
 }
 
 var _ runtime.Object = (*v1alpha1.GarageLayout)(nil)
+
+func TestGarageLayoutAdoptExistingMatchingRole(t *testing.T) {
+	layout := newGarageLayout()
+	layout.Spec.Adopt = true
+	kube := newLayoutTestClient(t, layout)
+	garageClient := &fakeLayoutClient{
+		status: garage.ClusterStatus{LayoutVersion: 1, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+		layout: garage.ClusterLayout{Version: 1, Roles: []garage.LayoutRole{{ID: layoutNodeIDForControllerTests, Zone: "dc1", Tags: []string{"storage"}, Capacity: uint64PtrForControllerTests(107374182400)}}},
+	}
+	reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+	res, err := reconciler.Reconcile(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res != immediateRequeue {
+		t.Fatalf("first pass result = %+v, want %+v", res, immediateRequeue)
+	}
+	if garageClient.updateCalls != 0 || garageClient.applyCalls != 0 {
+		t.Fatalf("writes during adoption = update %d/apply %d, want none", garageClient.updateCalls, garageClient.applyCalls)
+	}
+	got := &v1alpha1.GarageLayout{}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if !got.Status.Owned || got.Status.NodeID != layoutNodeIDForControllerTests || got.Status.Version == nil || *got.Status.Version != 1 {
+		t.Fatalf("status after adoption pass = %#v", got.Status)
+	}
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "LayoutAdopting" {
+		t.Fatalf("condition after adoption pass = %#v, want False/LayoutAdopting", cond)
+	}
+
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if garageClient.updateCalls != 0 || garageClient.applyCalls != 0 {
+		t.Fatalf("writes after matching adoption = update %d/apply %d, want none", garageClient.updateCalls, garageClient.applyCalls)
+	}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond = meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "LayoutReady" || !got.Status.Owned {
+		t.Fatalf("status after ready pass = %#v", got.Status)
+	}
+
+	// Clearing adopt must never relinquish ownership.
+	got.Spec.Adopt = false
+	got.Generation++
+	if err := kube.Update(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond = meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if !got.Status.Owned || got.Status.NodeID != layoutNodeIDForControllerTests || cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "LayoutReady" {
+		t.Fatalf("status after clearing adopt = %#v", got.Status)
+	}
+}
+
+func TestGarageLayoutAdoptExistingDivergentRoleReconcilesAfterPersistingOwnership(t *testing.T) {
+	layout := newGarageLayout()
+	layout.Spec.Adopt = true
+	kube := newLayoutTestClient(t, layout)
+	garageClient := &fakeLayoutClient{
+		status: garage.ClusterStatus{LayoutVersion: 1, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+		layout: garage.ClusterLayout{Version: 1, Roles: []garage.LayoutRole{{ID: layoutNodeIDForControllerTests, Zone: "legacy", Tags: []string{"old"}, Capacity: uint64PtrForControllerTests(512)}}},
+	}
+	reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+	// Pass 1 must persist ownership before any Garage mutation.
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if garageClient.updateCalls != 0 || garageClient.applyCalls != 0 {
+		t.Fatalf("writes before ownership persisted = update %d/apply %d, want none", garageClient.updateCalls, garageClient.applyCalls)
+	}
+	got := &v1alpha1.GarageLayout{}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Status.Owned || got.Status.NodeID != layoutNodeIDForControllerTests {
+		t.Fatalf("status after adopt pass = %#v", got.Status)
+	}
+
+	// Subsequent passes converge Garage to the declared spec.
+	for range 6 {
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "LayoutReady" || got.Status.Version == nil || *got.Status.Version != 2 {
+		t.Fatalf("status after convergence = %#v", got.Status)
+	}
+	role, present := garageClient.layout.Role(layoutNodeIDForControllerTests)
+	if !present || role.Zone != "dc1" || role.Capacity == nil || *role.Capacity != 107374182400 {
+		t.Fatalf("Garage role after convergence = %#v", role)
+	}
+}
+
+func TestGarageLayoutAdoptDisabledThenEnabled(t *testing.T) {
+	layout := newGarageLayout()
+	kube := newLayoutTestClient(t, layout)
+	garageClient := &fakeLayoutClient{
+		status: garage.ClusterStatus{LayoutVersion: 1, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+		layout: garage.ClusterLayout{Version: 1, Roles: []garage.LayoutRole{{ID: layoutNodeIDForControllerTests, Zone: "dc1", Tags: []string{"storage"}, Capacity: uint64PtrForControllerTests(107374182400)}}},
+	}
+	reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+	if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	got := &v1alpha1.GarageLayout{}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if cond == nil || cond.Reason != "OwnershipConflict" || got.Status.Owned || got.Status.NodeID != "" {
+		t.Fatalf("status before adopt = %#v", got.Status)
+	}
+
+	got.Spec.Adopt = true
+	got.Generation++
+	if err := kube.Update(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond = meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if !got.Status.Owned || got.Status.NodeID != layoutNodeIDForControllerTests || cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "LayoutReady" {
+		t.Fatalf("status after enabling adopt = %#v", got.Status)
+	}
+}
+
+func TestGarageLayoutAdoptDoesNotReclaimAfterOwnershipLossOrNodeReplacement(t *testing.T) {
+	t.Run("ownership loss with adopt enabled", func(t *testing.T) {
+		layout := newGarageLayout()
+		layout.Spec.Adopt = true
+		layout.Status.Version = int64PtrForControllerTests(1)
+		layout.Status.NodeID = layoutNodeIDForControllerTests
+		layout.Status.Owned = true
+		kube := newLayoutTestClient(t, layout)
+		garageClient := &fakeLayoutClient{
+			status: garage.ClusterStatus{LayoutVersion: 2, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+			layout: garage.ClusterLayout{Version: 2, Roles: []garage.LayoutRole{}},
+		}
+		reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+		request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+
+		// External writer recreates the role; leaving adopt enabled must not re-adopt it.
+		garageClient.status.LayoutVersion = 3
+		garageClient.layout.Version = 3
+		garageClient.layout.Roles = []garage.LayoutRole{{ID: layoutNodeIDForControllerTests, Zone: "external", Tags: []string{}, Capacity: uint64PtrForControllerTests(512)}}
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+		if garageClient.updateCalls != 0 || garageClient.applyCalls != 0 {
+			t.Fatalf("writes after ownership loss = update %d/apply %d, want none", garageClient.updateCalls, garageClient.applyCalls)
+		}
+		got := &v1alpha1.GarageLayout{}
+		if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+			t.Fatal(err)
+		}
+		cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+		if got.Status.Owned || cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "OwnershipConflict" {
+			t.Fatalf("status after external recreation = %#v", got.Status)
+		}
+	})
+
+	t.Run("node replacement with adopt enabled", func(t *testing.T) {
+		replacementNodeID := strings.Repeat("b", 64)
+		layout := newGarageLayout()
+		layout.Spec.Adopt = true
+		layout.Status.Version = int64PtrForControllerTests(1)
+		layout.Status.NodeID = layoutNodeIDForControllerTests
+		layout.Status.Owned = true
+		kube := newLayoutTestClient(t, layout)
+		garageClient := &fakeLayoutClient{
+			status: garage.ClusterStatus{LayoutVersion: 2, Nodes: []garage.Node{{ID: replacementNodeID, IsUp: true}}},
+			layout: garage.ClusterLayout{Version: 2, Roles: []garage.LayoutRole{{ID: replacementNodeID, Zone: "dc1", Tags: []string{"storage"}, Capacity: uint64PtrForControllerTests(107374182400)}}},
+		}
+		reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+		request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+		if garageClient.updateCalls != 0 || garageClient.applyCalls != 0 {
+			t.Fatalf("writes on replacement node = update %d/apply %d, want none", garageClient.updateCalls, garageClient.applyCalls)
+		}
+		got := &v1alpha1.GarageLayout{}
+		if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+			t.Fatal(err)
+		}
+		cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+		if got.Status.NodeID != layoutNodeIDForControllerTests || cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != "NodeIdentityChanged" {
+			t.Fatalf("status on replacement node = %#v", got.Status)
+		}
+	})
+}
+
+func TestGarageLayoutAdoptAbsentRoleCreatesNormally(t *testing.T) {
+	layout := newGarageLayout()
+	layout.Spec.Adopt = true
+	kube := newLayoutTestClient(t, layout)
+	garageClient := &fakeLayoutClient{
+		status: garage.ClusterStatus{LayoutVersion: 1, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+		layout: garage.ClusterLayout{Version: 1},
+	}
+	reconciler := &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: garageClient}
+	request := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+
+	for range 5 {
+		if _, err := reconciler.Reconcile(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := &v1alpha1.GarageLayout{}
+	if err := kube.Get(context.Background(), request.NamespacedName, got); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, readyConditionType)
+	if !got.Status.Owned || got.Status.NodeID != layoutNodeIDForControllerTests || got.Status.Version == nil || *got.Status.Version != 2 || cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "LayoutReady" {
+		t.Fatalf("status after normal creation with adopt = %#v", got.Status)
+	}
+}

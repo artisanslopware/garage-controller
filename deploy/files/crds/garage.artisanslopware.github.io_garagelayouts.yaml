@@ -57,6 +57,11 @@ spec:
             description: GarageLayoutSpec defines the storage assignment managed for
               Garage's single node.
             properties:
+              adopt:
+                default: false
+                description: Adopt allows an unbound resource to take ownership of
+                  an existing Garage node role.
+                type: boolean
               capacity:
                 anyOf:
                 - type: integer
