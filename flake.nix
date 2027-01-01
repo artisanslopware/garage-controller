@@ -5,7 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     systems.url = "github:nix-systems/default";
     flake-parts.url = "github:hercules-ci/flake-parts";
-    flake-compat.url = "https://flakehub.com/f/edolstra/flake-compat/1.tar.gz";
     treefmt-nix.url = "github:numtide/treefmt-nix";
   };
 
@@ -45,8 +44,6 @@
                 (with pkgs; [
                   go
                   gopls
-                  git
-                  gnumake
                   bats
                   kubectl
                   kubernetes-helm
@@ -61,14 +58,11 @@
               CGO_ENABLED = "0";
             };
 
-            e2e-checks = pkgs.mkShell {
+            e2e-checks = pkgs.mkShellNoCC {
               name = "garage-controller-e2e-checks";
 
               packages = with pkgs; [
-                curl
-                docker-client
                 go
-                gnumake
                 jq
                 kind
                 kubectl
@@ -77,11 +71,10 @@
               CGO_ENABLED = "0";
             };
 
-            shell-checks = pkgs.mkShell {
+            shell-checks = pkgs.mkShellNoCC {
               name = "garage-controller-shell-checks";
 
               packages = with pkgs; [
-                gnumake
                 bats
                 shellcheck
                 yamllint
@@ -89,7 +82,7 @@
               ];
             };
 
-            helm-checks = pkgs.mkShell {
+            helm-checks = pkgs.mkShellNoCC {
               name = "garage-controller-helm-checks";
 
               packages = with pkgs; [
@@ -105,10 +98,8 @@
               packages =
                 (with pkgs; [
                   go
-                  gnumake
                 ])
-                ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.garage_2
-                ++ pkgs.lib.optional (!pkgs.stdenv.hostPlatform.isLinux) pkgs.docker-client;
+                ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.garage_2;
             };
           };
 

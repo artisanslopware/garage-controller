@@ -139,9 +139,13 @@ assert_suites() {
 }
 
 @test "activates expected suites for shared dependency groups and per-suite workflows" {
+	git checkout -q -B test-flake-nix "$base_sha"
+	sha=$(commit_file flake.nix '{}' flake-nix)
+	assert_suites "$base_sha" "$sha" true true true false true
+
 	git checkout -q -B test-flake-lock "$base_sha"
 	sha=$(commit_file flake.lock '{}' flake-lock)
-	assert_suites "$base_sha" "$sha" true true true false false
+	assert_suites "$base_sha" "$sha" true true true false true
 
 	git checkout -q -B test-go-version "$base_sha"
 	sha=$(commit_file .go-version '1.26.0' go-version)

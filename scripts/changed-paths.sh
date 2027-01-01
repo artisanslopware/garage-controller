@@ -95,6 +95,7 @@ readonly -a docker_paths=(
 )
 
 readonly -a kind_paths=(
+	"${nix_paths[@]}"
 	versions.mk
 	scripts/test-e2e.sh
 	scripts/render-garage-fixture.sh

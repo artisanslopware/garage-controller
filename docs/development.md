@@ -44,7 +44,7 @@ make test-helm
 
 `make format-go` checks Go formatting with `gofumpt`, while `make format-fix-go` applies it. `make test-envtest` runs `internal/controller` acceptance tests against a real local `kube-apiserver` and `etcd` provisioned via `setup-envtest` for the `KUBERNETES_VERSION` minor series. `make test-garage` runs `internal/garage` API contract tests against a real local Garage server (using the `garage` binary from `nix develop` on Linux, or the pinned `dxflrs/garage` container via Docker on macOS).
 
-Run the disposable `kind`-based end-to-end test from the locked Nix environment:
+Run the disposable `kind`-based end-to-end test from the locked Nix environment (requires the host Docker CLI and daemon with Docker API 1.48+ for `docker save --platform`):
 
 ```sh
 nix develop .#e2e-checks --command make test-e2e
@@ -69,4 +69,4 @@ nix develop
 
 - Consult [docs/adrs/](adrs/) before changing CRDs, reconciliation logic, or Garage API boundaries.
 - Regenerate generated Go code and manifests with `make generate` and `make manifests` rather than editing them by hand (`make check-generated`, also run by `make lint`, verifies they match).
-- Pull requests selectively run Go, shell, Docker build, Helm, and (when E2E suite files change) local `kind` E2E checks based on changed paths (`scripts/changed-paths.sh`), gated by the single `CI` aggregate check; pushes to `main` and manual runs execute the Go, shell, Docker build, and Helm suites unconditionally. Pushing an annotated release tag (`vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N`) on `main` runs the release workflow, end-to-end tests the packaged chart in `kind`, publishes and attests the image and chart in GHCR, and creates the GitHub Release.
+- Pull requests selectively run Go, shell, Docker build, Helm, and (when E2E suite or Nix flake files change) local `kind` E2E checks based on changed paths (`scripts/changed-paths.sh`), gated by the single `CI` aggregate check; pushes to `main` and manual runs execute the Go, shell, Docker build, and Helm suites unconditionally. Pushing an annotated release tag (`vX.Y.Z`, `vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N`, or `vX.Y.Z-rc.N`) on `main` runs the release workflow, end-to-end tests the packaged chart in `kind`, publishes and attests the image and chart in GHCR, and creates the GitHub Release.
