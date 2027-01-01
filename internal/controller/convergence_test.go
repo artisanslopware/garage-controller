@@ -484,6 +484,149 @@ func TestGarageLayoutConvergesDespiteStaleInformerCache(t *testing.T) {
 	)
 }
 
+func TestGarageLayoutAdoptionFaultInjectionConvergence(t *testing.T) {
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "cluster"}}
+	for _, tc := range []struct {
+		name              string
+		mode              faultMode
+		clearAdoptOnRetry bool
+		wantOwned         bool
+		wantVersion       uint64
+		wantCondition     metav1.ConditionStatus
+		wantReason        string
+		wantGarageMutated bool
+	}{
+		{
+			name:              "failed adoption status write retries and converges",
+			mode:              faultBeforeCommit,
+			wantOwned:         true,
+			wantVersion:       2,
+			wantCondition:     metav1.ConditionTrue,
+			wantReason:        "LayoutReady",
+			wantGarageMutated: true,
+		},
+		{
+			name:              "lost adoption status response retries and converges",
+			mode:              faultAfterCommit,
+			wantOwned:         true,
+			wantVersion:       2,
+			wantCondition:     metav1.ConditionTrue,
+			wantReason:        "LayoutReady",
+			wantGarageMutated: true,
+		},
+		{
+			name:              "failed adoption status write then clearing adopt reports OwnershipConflict",
+			mode:              faultBeforeCommit,
+			clearAdoptOnRetry: true,
+			wantOwned:         false,
+			wantVersion:       1,
+			wantCondition:     metav1.ConditionFalse,
+			wantReason:        "OwnershipConflict",
+			wantGarageMutated: false,
+		},
+		{
+			name:              "lost adoption status response then clearing adopt retains ownership and converges",
+			mode:              faultAfterCommit,
+			clearAdoptOnRetry: true,
+			wantOwned:         true,
+			wantVersion:       2,
+			wantCondition:     metav1.ConditionTrue,
+			wantReason:        "LayoutReady",
+			wantGarageMutated: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			faults := newFaultInjector("kube.status", 1, tc.mode)
+			layout := newGarageLayout()
+			layout.Spec.Adopt = true
+			kube := newFaultyKubeClient(t, faults, layout)
+			backend := &faultyLayoutBackend{
+				fakeLayoutClient: fakeLayoutClient{
+					status: garage.ClusterStatus{LayoutVersion: 1, Nodes: []garage.Node{{ID: layoutNodeIDForControllerTests, IsUp: true}}},
+					layout: garage.ClusterLayout{
+						Version: 1,
+						Roles: []garage.LayoutRole{{
+							ID:       layoutNodeIDForControllerTests,
+							Zone:     "legacy",
+							Tags:     []string{"old"},
+							Capacity: uint64PtrForControllerTests(512),
+						}},
+						StagedRoleChanges: []garage.LayoutRoleChange{},
+					},
+				},
+				faults: faults,
+			}
+			makeReconciler := func() reconcile.Reconciler {
+				return &GarageLayoutReconciler{Client: kube, APIReader: kube, Layout: backend}
+			}
+
+			if _, err := makeReconciler().Reconcile(context.Background(), req); err == nil {
+				t.Fatal("first pass unexpectedly succeeded without injected status fault")
+			}
+			faults.assertAllFired(t)
+			if backend.mutations() != 0 {
+				t.Fatalf("Garage mutations during failed adoption status write = %d, want 0", backend.mutations())
+			}
+
+			if tc.clearAdoptOnRetry {
+				cur := &v1alpha1.GarageLayout{}
+				if err := kube.Get(context.Background(), req.NamespacedName, cur); err != nil {
+					t.Fatal(err)
+				}
+				cur.Spec.Adopt = false
+				cur.Generation++
+				if err := kube.Update(context.Background(), cur); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			convergeWithRestarts(
+				t, 20, makeReconciler, req,
+				func(t *testing.T) {
+					if len(backend.layout.Roles) != 1 {
+						t.Fatalf("unexpected role count: %#v", backend.layout.Roles)
+					}
+					if !tc.wantGarageMutated && backend.mutations() != 0 {
+						t.Fatalf("unexpected Garage mutations = %d, want 0", backend.mutations())
+					}
+				},
+				func(t *testing.T) bool {
+					cur := &v1alpha1.GarageLayout{}
+					if err := kube.Get(context.Background(), req.NamespacedName, cur); err != nil {
+						t.Fatal(err)
+					}
+					cond := meta.FindStatusCondition(cur.Status.Conditions, readyConditionType)
+					if cond == nil || cond.Status != tc.wantCondition || cond.Reason != tc.wantReason {
+						return false
+					}
+					return cur.Status.Owned == tc.wantOwned &&
+						cur.Status.PendingIntent == nil &&
+						len(cur.Finalizers) == 0 &&
+						backend.layout.Version == tc.wantVersion
+				},
+				backend.mutations,
+				func() int { return kube.writes },
+			)
+
+			cur := &v1alpha1.GarageLayout{}
+			if err := kube.Get(context.Background(), req.NamespacedName, cur); err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantOwned {
+				if cur.Status.NodeID != layoutNodeIDForControllerTests {
+					t.Fatalf("status.nodeID = %q, want %q", cur.Status.NodeID, layoutNodeIDForControllerTests)
+				}
+				role, present := backend.layout.Role(layoutNodeIDForControllerTests)
+				if !present || role.Zone != "dc1" || role.Capacity == nil || *role.Capacity != 107374182400 {
+					t.Fatalf("Garage role after convergence = %#v", role)
+				}
+			} else if cur.Status.NodeID != "" {
+				t.Fatalf("status.nodeID = %q, want empty", cur.Status.NodeID)
+			}
+		})
+	}
+}
+
 type faultyBucketBackend struct {
 	buckets            map[string]garage.Bucket
 	nextID             int

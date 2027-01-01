@@ -18,6 +18,10 @@ type GarageLayoutSpec struct {
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:MaxLength=128
 	Tags []string `json:"tags,omitempty"`
+	// Adopt allows an unbound resource to take ownership of an existing Garage node role.
+	// +kubebuilder:default=false
+	// +optional
+	Adopt bool `json:"adopt,omitempty"`
 }
 
 // GarageLayoutIntentWriter identifies the process that created a pending intent.

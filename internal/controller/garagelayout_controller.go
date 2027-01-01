@@ -181,6 +181,8 @@ func (r *GarageLayoutReconciler) reconcileLayoutSpec(ctx context.Context, layout
 			sched = scheduleDriftCheck()
 		}
 		return r.schedule(sched)
+	case layoutSpecActionAdopt:
+		return r.adoptLayout(ctx, layout, node.ID, observed.Version)
 	case layoutSpecActionClearRejectionAndReady:
 		statusCopy := layout.Status.DeepCopy()
 		statusCopy.Rejection = nil
@@ -212,6 +214,20 @@ func (r *GarageLayoutReconciler) reconcileLayoutSpec(ctx context.Context, layout
 	default:
 		return ctrl.Result{}, fmt.Errorf("unknown layout spec action %d", decision.kind)
 	}
+}
+
+func (r *GarageLayoutReconciler) adoptLayout(ctx context.Context, layout *v1alpha1.GarageLayout, nodeID string, version uint64) (ctrl.Result, error) {
+	statusCopy := layout.Status.DeepCopy()
+	statusCopy.NodeID = nodeID
+	statusCopy.Owned = true
+	statusCopy.Version = int64PointerFromVersion(version)
+	statusCopy.Rejection = nil
+	statusCopy.ObservedGeneration = layout.Generation
+	setLayoutCondition(statusCopy, layout.Generation, metav1.ConditionFalse, "LayoutAdopting", "Adopting existing Garage layout.")
+	if err := r.updateLayoutStatus(ctx, layout, *statusCopy); err != nil {
+		return ctrl.Result{}, err
+	}
+	return r.schedule(scheduleImmediate())
 }
 
 func (r *GarageLayoutReconciler) prepareLayoutStage(ctx context.Context, layout *v1alpha1.GarageLayout, version uint64, assignment v1alpha1.GarageLayoutAssignment) (ctrl.Result, error) {
