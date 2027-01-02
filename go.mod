@@ -10,7 +10,7 @@ tool (
 require (
 	github.com/go-logr/logr v1.4.4
 	github.com/prometheus/client_golang v1.24.0
-	github.com/prometheus/client_model v0.6.2
+	github.com/prometheus/client_model v0.6.3
 	golang.org/x/sync v0.25.0
 	k8s.io/api v0.37.0
 	k8s.io/apiextensions-apiserver v0.37.0
